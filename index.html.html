@@ -1,0 +1,2585 @@
+<!DOCTYPE html>
+<html lang="te">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CivicSaathi — సివిక్ సాథీ · Multilingual Civic Complaint Assistant (Hyderabad)</title>
+<meta name="description" content="File civic complaints in Telugu, Hindi, English, Gujarati, Tamil or Odia. AI classifies, finds the location, drafts the official letter and shows everything on a live Hyderabad dashboard.">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* ============ CivicSaathi v1.0 — design tokens ============ */
+:root{
+  --ink:#0f172a; --ink2:#334155; --muted:#64748b; --line:#e2e8f0;
+  --bg:#eef2f7; --card:#ffffff; --soft:#f8fafc;
+  --primary:#0e7490; --primary-dark:#155e75; --primary-soft:#e0f2f7;
+  --accent:#f59e0b; --accent-soft:#fef3c7;
+  --ok:#16a34a; --ok-soft:#dcfce7; --danger:#dc2626; --danger-soft:#fee2e2;
+  --radius:14px; --radius-sm:9px;
+  --shadow:0 1px 3px rgba(15,23,42,.08),0 4px 14px rgba(15,23,42,.06);
+  --shadow-lg:0 8px 30px rgba(15,23,42,.16);
+  /* category palette */
+  --c-pothole:#ea580c; --c-garbage:#6b7280; --c-water:#0284c7; --c-streetlight:#f59e0b;
+  --c-drainage:#7c3aed; --c-stray:#db2777; --c-traffic:#dc2626; --c-encroachment:#0d9488;
+  --c-tree:#16a34a; --c-other:#475569;
+  /* status */
+  --s-new:#0284c7; --s-ack:#7c3aed; --s-progress:#f59e0b; --s-resolved:#16a34a;
+  /* priority */
+  --p-critical:#dc2626; --p-high:#ea580c; --p-medium:#d97706; --p-low:#16a34a;
+  --font:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,"Noto Sans","Noto Sans Telugu","Noto Sans Devanagari","Noto Sans Gujarati","Noto Sans Tamil","Noto Sans Oriya",sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.55}
+img{max-width:100%;height:auto}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit;font-size:1rem;color:var(--ink)}
+h1,h2,h3,h4{line-height:1.25;margin:0 0 .5rem}
+a{color:var(--primary-dark)}
+:focus-visible{outline:3px solid #0ea5e9;outline-offset:2px;border-radius:4px}
+[hidden]{display:none !important}
+
+/* ============ header ============ */
+.app-header{position:sticky;top:0;z-index:900;background:linear-gradient(120deg,var(--primary-dark),var(--primary) 55%,#12809b);color:#fff;box-shadow:var(--shadow)}
+.header-row{max-width:1280px;margin:0 auto;padding:.6rem 1rem;display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:.6rem;min-width:0}
+.brand-logo{width:42px;height:42px;flex:0 0 42px;border-radius:12px;background:rgba(255,255,255,.14);display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+.brand-name{font-size:1.18rem;font-weight:800;letter-spacing:.2px;white-space:nowrap}
+.brand-sub{font-size:.72rem;opacity:.85;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw}
+.header-spacer{flex:1}
+.lang-wrap{display:flex;align-items:center;gap:.45rem}
+.lang-label{font-size:.78rem;opacity:.85;display:none}
+@media(min-width:560px){.lang-label{display:inline}}
+.lang-select,.mini-btn{background:rgba(255,255,255,.13);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:9px;padding:.42rem .6rem;font-size:.9rem}
+.lang-select{max-width:180px}
+.lang-select option{color:#0f172a}
+.mini-btn:hover{background:rgba(255,255,255,.25)}
+.live-dot{display:inline-flex;align-items:center;gap:.35rem;font-size:.8rem;font-weight:700;color:#bbf7d0}
+.live-dot .dot{width:9px;height:9px;border-radius:50%;background:#4ade80;animation:pulse 1.4s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(74,222,128,.7)}70%{box-shadow:0 0 0 8px rgba(74,222,128,0)}100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}}
+
+.tabs{max-width:1280px;margin:0 auto;padding:0 1rem;display:flex;gap:.35rem;overflow-x:auto}
+.tab{flex:1;min-width:120px;background:transparent;border:none;color:#d7f1f7;padding:.68rem .5rem;font-size:.95rem;font-weight:700;border-radius:10px 10px 0 0;display:flex;align-items:center;justify-content:center;gap:.4rem;white-space:nowrap}
+.tab .t-ico{font-size:1.05rem}
+.tab:hover{background:rgba(255,255,255,.12);color:#fff}
+.tab[aria-selected="true"]{background:var(--bg);color:var(--primary-dark);border-radius:12px 12px 0 0}
+
+/* ============ layout ============ */
+main{max-width:1280px;margin:0 auto;padding:1rem}
+.view{display:none;animation:fadein .25s ease}
+.view.active{display:block}
+@keyframes fadein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:1.1rem}
+.card+.card{margin-top:1rem}
+.card-title{display:flex;align-items:center;gap:.5rem;font-size:1.06rem;font-weight:800;color:var(--ink);margin-bottom:.6rem}
+.muted{color:var(--muted)}
+.small{font-size:.84rem}
+
+/* ============ buttons ============ */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.45rem;border:none;border-radius:11px;padding:.72rem 1.25rem;font-size:1rem;font-weight:700;transition:transform .06s ease,box-shadow .12s ease,background .12s;min-height:46px}
+.btn:active{transform:scale(.985)}
+.btn-primary{background:linear-gradient(120deg,var(--primary),#0e7490 70%);color:#fff;box-shadow:0 3px 10px rgba(14,116,144,.35)}
+.btn-primary:hover{background:linear-gradient(120deg,#155e75,#0e7490)}
+.btn-ghost{background:var(--soft);color:var(--ink2);border:1px solid var(--line)}
+.btn-ghost:hover{background:#eef2f7}
+.btn-danger{background:var(--danger-soft);color:var(--danger)}
+.btn-accent{background:var(--accent-soft);color:#92400e}
+.btn-sm{padding:.4rem .7rem;min-height:36px;font-size:.88rem;border-radius:8px}
+.btn-lg{padding:.9rem 1.6rem;font-size:1.08rem}
+.btn[disabled]{opacity:.55;cursor:not-allowed}
+
+/* ============ wizard ============ */
+.steps{display:flex;gap:.35rem;margin:.2rem 0 1.1rem;flex-wrap:wrap}
+.step{flex:1;min-width:110px;display:flex;flex-direction:column;align-items:center;gap:.3rem;padding:.5rem .3rem;border-radius:11px;background:var(--card);border:1px solid var(--line);color:var(--muted);font-size:.8rem;font-weight:700;text-align:center;position:relative}
+.step .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--line);color:var(--ink2);font-size:.85rem}
+.step.active{border-color:var(--primary);color:var(--primary-dark);background:var(--primary-soft)}
+.step.active .n{background:var(--primary);color:#fff}
+.step.done .n{background:var(--ok);color:#fff}
+.step.done{color:var(--ok)}
+
+.wizard-panel{margin-top:.4rem}
+.lang-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:.7rem}
+.lang-card{background:var(--card);border:2px solid var(--line);border-radius:var(--radius);padding:.9rem .8rem;text-align:center;font-weight:800;font-size:1.06rem;transition:border-color .12s,box-shadow .12s;position:relative}
+.lang-card .native{font-size:1.25rem;display:block}
+.lang-card .en{font-size:.74rem;color:var(--muted);font-weight:600}
+.lang-card .tag{position:absolute;top:-9px;right:10px;background:var(--accent);color:#fff;font-size:.62rem;font-weight:800;padding:.1rem .45rem;border-radius:99px;letter-spacing:.3px}
+.lang-card:hover{border-color:var(--primary);box-shadow:var(--shadow)}
+.lang-card[aria-pressed="true"]{border-color:var(--primary);background:var(--primary-soft);box-shadow:0 0 0 3px rgba(14,116,144,.18)}
+
+.describe-area{width:100%;min-height:150px;border:2px solid var(--line);border-radius:12px;padding:.9rem;font-size:1.05rem;resize:vertical;background:#fffdf8}
+.describe-area:focus{border-color:var(--primary);outline:none}
+.mic-row{display:flex;gap:.6rem;flex-wrap:wrap;margin:.8rem 0 .2rem}
+.mic-btn{display:inline-flex;align-items:center;gap:.5rem;background:#fff;border:2px solid var(--primary);color:var(--primary-dark);font-weight:800;padding:.62rem 1.05rem;border-radius:99px;font-size:.98rem}
+.mic-btn:hover{background:var(--primary-soft)}
+.mic-btn.listening{background:var(--danger);border-color:var(--danger);color:#fff;animation:pulse 1.3s infinite}
+.chips{display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0}
+.chip{background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:.4rem .8rem;font-size:.85rem;color:var(--ink2);font-weight:600}
+.chip:hover{border-color:var(--primary);background:var(--primary-soft)}
+.analysis{margin-top:.8rem;border:1.5px dashed var(--primary);background:linear-gradient(180deg,#f0fbfd,#fff);border-radius:12px;padding:.85rem .9rem}
+.analysis h4{display:flex;align-items:center;gap:.45rem;margin:0 0 .55rem;font-size:.95rem;color:var(--primary-dark)}
+.a-rows{display:flex;flex-direction:column;gap:.45rem}
+.a-row{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap;font-size:.93rem}
+.a-k{color:var(--muted);font-weight:700;min-width:86px;font-size:.8rem;text-transform:uppercase;letter-spacing:.4px}
+.pill{display:inline-flex;align-items:center;gap:.35rem;padding:.22rem .66rem;border-radius:99px;font-size:.84rem;font-weight:800;color:#fff}
+.conf-bar{height:7px;border-radius:99px;background:var(--line);width:130px;overflow:hidden}
+.conf-bar>i{display:block;height:100%;background:linear-gradient(90deg,#22d3ee,var(--primary))}
+.badge{display:inline-block;padding:.14rem .55rem;border-radius:7px;font-size:.76rem;font-weight:800}
+.badge-cat{color:#fff}
+.badge-warn{background:var(--accent-soft);color:#92400e}
+.badge-ok{background:var(--ok-soft);color:#166534}
+.pri-critical{background:var(--p-critical)} .pri-high{background:var(--p-high)}
+.pri-medium{background:var(--p-medium)} .pri-low{background:var(--p-low)}
+
+.photo-row{display:flex;align-items:center;gap:.6rem;margin-top:.8rem;flex-wrap:wrap}
+.photo-thumb{width:64px;height:64px;border-radius:9px;object-fit:cover;border:1px solid var(--line)}
+
+/* location step */
+.loc-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:1rem}
+.loc-search{position:relative}
+.loc-input{width:100%;padding:.65rem .8rem;border:2px solid var(--line);border-radius:10px}
+.loc-input:focus{border-color:var(--primary);outline:none}
+.loc-list{position:absolute;z-index:60;top:calc(100% + 4px);left:0;right:0;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-lg);max-height:220px;overflow:auto}
+.loc-item{padding:.55rem .8rem;cursor:pointer;border-bottom:1px solid var(--soft);font-size:.93rem}
+.loc-item:hover,.loc-item.hl{background:var(--primary-soft)}
+.loc-item .l-te{color:var(--muted);font-size:.8rem;margin-left:.35rem}
+.map-mini{height:300px;border-radius:12px;border:1px solid var(--line);position:relative;z-index:1;overflow:hidden}
+.gps-ok{margin-top:.55rem;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.zone-note{margin-top:.6rem;background:var(--soft);border-radius:9px;padding:.55rem .7rem;font-size:.86rem}
+
+/* review step */
+.review-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:1rem;align-items:start}
+.letter{background:#fffef8;border:1px solid #eadfbf;border-left:5px solid var(--primary);border-radius:10px;padding:1rem 1.1rem;font-size:.95rem;box-shadow:var(--shadow)}
+.letter pre{white-space:pre-wrap;word-wrap:break-word;margin:0;font-family:inherit;line-height:1.6}
+.letter-actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.8rem}
+.meta-stack{display:flex;flex-direction:column;gap:.75rem}
+.meta-box{background:var(--soft);border:1px solid var(--line);border-radius:11px;padding:.75rem .85rem}
+.meta-box h4{font-size:.82rem;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin:0 0 .45rem}
+.field{margin-bottom:.65rem}
+.field label{display:block;font-size:.82rem;font-weight:700;color:var(--ink2);margin-bottom:.25rem}
+.field input,.field select{width:100%;padding:.55rem .65rem;border:1.5px solid var(--line);border-radius:9px;background:#fff}
+.pri-meter{display:flex;align-items:center;gap:.7rem}
+.pri-meter .bar{flex:1;height:12px;background:var(--line);border-radius:99px;overflow:hidden}
+.pri-meter .bar>i{display:block;height:100%;border-radius:99px}
+.reasons{list-style:none;margin:.5rem 0 0;padding:0}
+.reasons li{font-size:.85rem;color:var(--ink2);padding-left:1.15rem;position:relative;margin-bottom:.22rem}
+.reasons li::before{content:"✓";position:absolute;left:0;color:var(--ok);font-weight:900}
+
+/* success */
+.success-hero{text-align:center;padding:1.6rem 1rem}
+.success-hero .big{font-size:3.4rem;line-height:1}
+.success-id{font-size:1.3rem;font-weight:900;color:var(--primary-dark);letter-spacing:.5px;margin:.4rem 0}
+.promise{display:flex;gap:.7rem;justify-content:center;flex-wrap:wrap;margin:.9rem 0}
+.promise .card-mini{background:var(--soft);border:1px solid var(--line);border-radius:11px;padding:.6rem .9rem;font-size:.88rem;min-width:150px}
+.promise b{display:block;font-size:.95rem}
+
+/* ============ dashboard ============ */
+.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem;margin-bottom:1rem}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.75rem .85rem;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.stat .num{font-size:1.75rem;font-weight:900;line-height:1.15}
+.stat .lbl{font-size:.8rem;color:var(--muted);font-weight:700}
+.stat::after{content:"";position:absolute;inset:auto -14px -14px auto;width:56px;height:56px;border-radius:50%;background:var(--st);opacity:.14}
+.dash-grid{display:grid;grid-template-columns:1.6fr 1fr;gap:1rem;align-items:start}
+.map-card{position:relative}
+#map{height:440px;border-radius:12px;border:1px solid var(--line);z-index:1;background:#dce8ee}
+.map-tools{position:absolute;top:10px;right:10px;z-index:500;display:flex;flex-direction:column;gap:.4rem}
+.map-tools .mini{background:#fff;border:1px solid var(--line);border-radius:9px;padding:.4rem .55rem;font-size:.8rem;font-weight:700;color:var(--ink2);box-shadow:var(--shadow)}
+.map-tools .mini:hover{background:var(--primary-soft)}
+.live-btn{display:inline-flex;align-items:center;gap:.4rem;background:#fff;border:1.5px solid var(--line);border-radius:99px;padding:.42rem .85rem;font-weight:800;font-size:.85rem;color:var(--muted)}
+.live-btn.on{border-color:var(--ok);color:#166534;background:var(--ok-soft)}
+.live-btn .ind{width:9px;height:9px;border-radius:50%;background:#cbd5e1}
+.live-btn.on .ind{background:var(--ok);animation:pulse 1.3s infinite}
+.legend{display:flex;flex-wrap:wrap;gap:.3rem .8rem;margin-top:.6rem;font-size:.78rem;color:var(--ink2)}
+.legend span{display:inline-flex;align-items:center;gap:.3rem}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.side-stack{display:flex;flex-direction:column;gap:1rem}
+.donut-wrap{display:flex;align-items:center;gap:.9rem;flex-wrap:wrap}
+.donut-legend{display:flex;flex-direction:column;gap:.3rem;font-size:.82rem}
+.donut-legend b{font-weight:800}
+.cat-bars{display:flex;flex-direction:column;gap:.45rem;margin-top:.4rem}
+.cat-bar-row{display:grid;grid-template-columns:120px 1fr 26px;gap:.5rem;align-items:center;font-size:.82rem}
+.cat-bar-row .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cat-bar-row .track{height:10px;background:var(--line);border-radius:99px;overflow:hidden}
+.cat-bar-row .track>i{display:block;height:100%;border-radius:99px}
+.filters{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin:1rem 0 .6rem}
+.filters select,.filters input{padding:.5rem .6rem;border:1.5px solid var(--line);border-radius:9px;background:#fff;min-height:42px}
+.filters .search{flex:1;min-width:170px}
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
+table.data{width:100%;border-collapse:collapse;font-size:.9rem;min-width:860px}
+table.data th{background:var(--primary-soft);color:var(--primary-dark);text-align:left;padding:.6rem .7rem;font-size:.78rem;text-transform:uppercase;letter-spacing:.4px;position:sticky;top:0;white-space:nowrap}
+table.data td{padding:.6rem .7rem;border-top:1px solid var(--soft);vertical-align:middle}
+table.data tr:hover td{background:#f6fbfd}
+.st-select{padding:.34rem .4rem;border-radius:8px;border:1.5px solid var(--line);font-size:.83rem;font-weight:700;background:#fff}
+.st-row-new{color:var(--s-new);border-color:var(--s-new)}
+.st-row-ack{color:var(--s-ack);border-color:var(--s-ack)}
+.st-row-progress{color:#b45309;border-color:var(--s-progress)}
+.st-row-resolved{color:var(--ok);border-color:var(--ok)}
+.cell-desc{max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cell-id{font-weight:800;color:var(--primary-dark);white-space:nowrap}
+
+/* Leaflet marker pins */
+.pin{width:20px;height:20px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.pin .c{position:absolute;inset:26%;border-radius:50%;background:#fff;transform:rotate(45deg)}
+.pin.crit{animation:pinpulse 1.5s infinite}
+@keyframes pinpulse{0%{box-shadow:0 0 0 0 rgba(220,38,38,.55)}70%{box-shadow:0 0 0 14px rgba(220,38,38,0)}100%{box-shadow:0 2px 6px rgba(0,0,0,.4)}}
+.leaflet-container{font:inherit}
+.leaflet-popup-content{font-family:var(--font);margin:10px 12px}
+.leaflet-popup-content .pp-title{font-weight:800;font-size:.92rem;margin:0 0 .2rem}
+.leaflet-popup-content .pp-meta{font-size:.8rem;color:var(--muted);margin-bottom:.5rem}
+
+/* schematic fallback map */
+.schem{position:relative;height:100%;background:linear-gradient(160deg,#e8eff4,#dce7ee 60%,#e4eef2);overflow:hidden}
+.schem .river{position:absolute;left:0;right:0;height:26px;background:#b9d4e2;opacity:.7;transform:rotate(-4deg);border-radius:99px}
+.schem .ring{position:absolute;border:2px dashed #b6c6d1;border-radius:50%}
+.schem .citylab{position:absolute;font-size:.68rem;color:#7a8b98;font-weight:700}
+.schem .pin-s{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.35);cursor:pointer}
+.schem .pin-s.crit{animation:pinpulse 1.5s infinite}
+.schem-note{position:absolute;left:8px;bottom:8px;background:rgba(255,255,255,.9);border-radius:8px;padding:.3rem .55rem;font-size:.7rem;color:var(--ink2);z-index:5}
+
+/* ============ track ============ */
+.timeline{display:flex;align-items:flex-start;margin:.6rem 0 .2rem}
+.tl-seg{flex:1;text-align:center;position:relative}
+.tl-seg .dot{width:26px;height:26px;border-radius:50%;background:#fff;border:3px solid var(--line);margin:0 auto .3rem;display:grid;place-items:center;font-size:.72rem;font-weight:900;color:transparent}
+.tl-seg.done .dot{background:var(--ok);border-color:var(--ok);color:#fff}
+.tl-seg.now .dot{border-color:var(--s-progress);color:var(--s-progress)}
+.tl-seg::before{content:"";position:absolute;top:13px;left:-50%;width:100%;height:3px;background:var(--line);z-index:-1}
+.tl-seg:first-child::before{display:none}
+.tl-seg.done::before{background:var(--ok)}
+.tl-lab{font-size:.72rem;font-weight:800;color:var(--muted);display:block}
+.tl-seg.done .tl-lab,.tl-seg.now .tl-lab{color:var(--ink)}
+.track-item{border:1px solid var(--line);border-radius:12px;padding:.85rem .9rem;background:#fff;box-shadow:var(--shadow)}
+.sla-chip{display:inline-flex;gap:.35rem;align-items:center;font-size:.78rem;font-weight:800;padding:.2rem .6rem;border-radius:99px}
+.sla-ok{background:var(--ok-soft);color:#166534}
+.sla-warn{background:var(--accent-soft);color:#92400e}
+.sla-over{background:var(--danger-soft);color:var(--danger)}
+
+/* ============ modal / toast ============ */
+.modal-back{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:1000;display:grid;place-items:center;padding:1rem;animation:fadein .18s ease}
+.modal{background:#fff;border-radius:16px;max-width:720px;width:100%;max-height:88vh;overflow:auto;box-shadow:var(--shadow-lg);padding:1.2rem 1.3rem;position:relative}
+.modal .close-x{position:absolute;top:.7rem;right:.8rem;background:var(--soft);border:1px solid var(--line);border-radius:8px;width:34px;height:34px;font-size:1rem;font-weight:900;color:var(--ink2)}
+.modal h3{font-size:1.15rem}
+.toast-zone{position:fixed;right:14px;bottom:14px;z-index:1200;display:flex;flex-direction:column;gap:.5rem;max-width:min(360px,92vw)}
+.toast{background:#0f172a;color:#fff;padding:.75rem 1rem;border-radius:11px;box-shadow:var(--shadow-lg);font-size:.9rem;display:flex;gap:.55rem;align-items:flex-start;animation:slidein .25s ease}
+.toast b{display:block}
+.toast.ok{background:#14532d}
+.toast.warn{background:#7c2d12}
+@keyframes slidein{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+
+/* about modal list style */
+.about-sec{margin:.8rem 0}
+.about-sec h4{margin-bottom:.3rem;color:var(--primary-dark)}
+.about-sec p,.about-sec li{font-size:.9rem;color:var(--ink2)}
+
+/* ============ footer ============ */
+footer{max-width:1280px;margin:1.4rem auto 0;padding:.9rem 1rem 1.6rem;color:var(--muted);font-size:.8rem;text-align:center}
+footer .f-links{display:flex;gap:.9rem;justify-content:center;flex-wrap:wrap;margin-bottom:.4rem}
+footer button{background:none;border:none;color:var(--primary-dark);font-weight:700;font-size:.8rem;text-decoration:underline;padding:0}
+
+/* ============ responsive ============ */
+@media(max-width:1024px){
+  .dash-grid{grid-template-columns:1fr}
+  #map{height:400px}
+}
+@media(max-width:768px){
+  .loc-grid,.review-grid{grid-template-columns:1fr}
+  .cat-bar-row{grid-template-columns:96px 1fr 24px}
+}
+@media(max-width:640px){
+  main{padding:.7rem}
+  .header-row{padding:.5rem .7rem;gap:.5rem}
+  .brand-sub{display:none}
+  .tab{min-width:auto;padding:.5rem .3rem;font-size:.76rem;white-space:normal;line-height:1.15}
+  .tab .t-ico{font-size:.95rem}
+  .step{min-width:0;font-size:.68rem}
+  .stats-grid{grid-template-columns:repeat(2,1fr)}
+  #map{height:320px}
+  .letter{font-size:.88rem}
+  .cat-bar-row{grid-template-columns:84px 1fr 22px;font-size:.76rem}
+  .a-k{min-width:64px}
+  .modal{padding:1rem .9rem}
+  .success-id{font-size:1.1rem}
+}
+
+/* ============ print (official letter) ============ */
+@media print{
+  body *{visibility:hidden}
+  #printArea,#printArea *{visibility:visible}
+  #printArea{position:absolute;inset:0;padding:2.4cm 2cm;background:#fff;font-size:12.5pt}
+  #printArea pre{white-space:pre-wrap;font-family:Georgia,"Times New Roman",var(--font)}
+}
+</style>
+</head>
+<body>
+<!-- ================= HEADER ================= -->
+<header class="app-header">
+  <div class="header-row">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 21s-7-5.1-7-11a7 7 0 0 1 14 0c0 5.9-7 11-7 11z" fill="rgba(255,255,255,.16)"/>
+          <circle cx="12" cy="10" r="2.6"/>
+          <path d="M3.5 4.5l1.6 3M20.5 4.5l-1.6 3" opacity=".9"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-name">CivicSaathi <span style="font-weight:600;font-size:.8em">సివిక్ సాథీ</span></div>
+        <div class="brand-sub" id="brandSub" data-i18n="tagline"></div>
+      </div>
+    </div>
+    <div class="header-spacer"></div>
+    <div class="lang-wrap">
+      <span class="lang-label" data-i18n="language"></span>
+      <select id="langSelect" class="lang-select" aria-label="Language"></select>
+    </div>
+    <span class="live-dot" id="liveBadge" hidden><span class="dot"></span><span data-i18n="liveBadge"></span></span>
+    <button class="mini-btn" id="btnAbout" title="About">ⓘ</button>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Main">
+    <button class="tab" role="tab" id="tabFile" aria-selected="true" data-view="file"><span class="t-ico">📝</span><span data-i18n="tabFile"></span></button>
+    <button class="tab" role="tab" id="tabDash" aria-selected="false" data-view="dash"><span class="t-ico">🗺️</span><span data-i18n="tabDash"></span></button>
+    <button class="tab" role="tab" id="tabTrack" aria-selected="false" data-view="track"><span class="t-ico">🔎</span><span data-i18n="tabTrack"></span></button>
+  </nav>
+</header>
+
+<!-- ================= MAIN ================= -->
+<main>
+  <!-- ===== VIEW: FILE COMPLAINT (wizard) ===== -->
+  <section class="view active" id="view-file" role="tabpanel" aria-labelledby="tabFile">
+    <div class="steps" id="steps"></div>
+    <div id="wz"></div>
+  </section>
+
+  <!-- ===== VIEW: DASHBOARD ===== -->
+  <section class="view" id="view-dash" role="tabpanel" aria-labelledby="tabDash">
+    <div class="card">
+      <div class="card-title"><span>🗺️</span><span data-i18n="dashTitle"></span></div>
+      <div class="stats-grid" id="stats"></div>
+    </div>
+    <div class="dash-grid">
+      <div class="card map-card">
+        <div id="map" role="application" aria-label="Complaints map of Hyderabad"></div>
+        <div class="map-tools">
+          <button class="mini" id="btnFit" title="Fit all">⛶</button>
+          <button class="mini" id="btnLocate" title="My location">📍</button>
+        </div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="side-stack" id="sideCharts"></div>
+    </div>
+    <div class="card" style="margin-top:1rem">
+      <div class="card-title"><span>📋</span><span data-i18n="allComplaints"></span>
+        <span class="header-spacer" style="flex:1"></span>
+        <button class="live-btn" id="liveBtn"><span class="ind"></span><span data-i18n="liveSim"></span></button>
+      </div>
+      <div class="filters" id="filters"></div>
+      <div class="table-wrap" id="tableWrap"></div>
+    </div>
+  </section>
+
+  <!-- ===== VIEW: TRACK ===== -->
+  <section class="view" id="view-track" role="tabpanel" aria-labelledby="tabTrack">
+    <div class="card">
+      <div class="card-title"><span>🔎</span><span data-i18n="trackTitle"></span></div>
+      <div class="filters">
+        <input id="trackSearch" class="search" data-i18n-ph="trackSearchPh" aria-label="Search complaint">
+        <button class="btn btn-ghost" id="trackGo" data-i18n="trackGo"></button>
+      </div>
+      <div id="myList"></div>
+    </div>
+  </section>
+</main>
+
+<!-- ================= MODALS ================= -->
+<div class="modal-back" id="detailModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <button class="close-x" data-close="detailModal" aria-label="Close">✕</button>
+    <div id="detailBody"></div>
+  </div>
+</div>
+<div class="modal-back" id="aboutModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <button class="close-x" data-close="aboutModal" aria-label="Close">✕</button>
+    <div id="aboutBody"></div>
+  </div>
+</div>
+<div id="printArea" hidden><pre id="printText"></pre></div>
+<div class="toast-zone" id="toastZone" aria-live="polite"></div>
+
+<!-- ================= FOOTER ================= -->
+<footer>
+  <div class="f-links">
+    <button id="fAbout" data-i18n="about"></button>
+    <button id="fReset" data-i18n="resetDemo"></button>
+    <button id="fExport" data-i18n="exportData"></button>
+  </div>
+  <div data-i18n="footerNote"></div>
+  <div class="small" style="margin-top:.3rem">CivicSaathi v1.0 · Hyderabad · <span data-i18n="footerProto"></span></div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" onerror="window.__leafletFailed=true"></script>
+<script>
+"use strict";
+/* ================================================================
+   CivicSaathi v1.0 — Multilingual Civic Complaint Assistant (Hyderabad)
+   Single-file prototype. Layers: I18N -> DATA -> CivicEngine -> CivicDB -> UI.
+   Telugu is the default and first-class language (ప్రాధాన్యం).
+   ================================================================ */
+
+/* ---------------- Language registry ---------------- */
+const LANGS = [
+  { code:"te", native:"తెలుగు", english:"Telugu", locale:"te-IN", priority:true },
+  { code:"hi", native:"हिन्दी", english:"Hindi", locale:"hi-IN" },
+  { code:"en", native:"English", english:"English", locale:"en-IN" },
+  { code:"gu", native:"ગુજરાતી", english:"Gujarati", locale:"gu-IN" },
+  { code:"ta", native:"தமிழ்", english:"Tamil", locale:"ta-IN" },
+  { code:"or", native:"ଓଡ଼ିଆ", english:"Odia", locale:"or-IN" },
+];
+const LANG_BY = {}; LANGS.forEach(l => LANG_BY[l.code] = l);
+
+/* ---------------- I18N: UI strings ---------------- */
+const I18N = {
+/* ---- TELUGU (default, first priority) ---- */
+te: {
+  tagline:"మీ నగరం, మీ మాట — ఫిర్యాదు మీ భాషలో",
+  language:"భాష", tabFile:"ఫిర్యాదు నమోదు", tabDash:"డాష్‌బోర్డ్", tabTrack:"ట్రాక్",
+  about:"యాప్ గురించి", liveBadge:"లైవ్", liveSim:"లైవ్ మోడ్",
+  stepLang:"1 · భాష", stepDescribe:"2 · సమస్య", stepLocation:"3 · ప్రాంతం", stepReview:"4 · సమీక్ష", stepDone:"సమర్పణ",
+  stepLangTitle:"మీకు సులభమైన భాష ఎంచుకోండి",
+  stepLangNote:"మొత్తం యాప్ ఈ భాషలోకి మారుతుంది. ఫిర్యాదును మాట్లాడవచ్చు లేదా టైప్ చేయవచ్చు.",
+  langPriority:"ప్రాధాన్యం", langSwitchNote:"భాష మార్చాలంటే ఎప్పుడైనా పైన ఉన్న భాష ఎంపికను మార్చండి.",
+  stepDescribeTitle:"సమస్యను మీ మాటల్లో చెప్పండి",
+  describeHint:"మైక్ నొక్కి మాట్లాడండి లేదా టైప్ చేయండి — AI ఫిర్యాదును గుర్తించి అధికారిక లేఖను సిద్ధం చేస్తుంది.",
+  describePh:"ఉదా: మా వీధిలో పెద్ద గుంత ఉంది, రెండు వారాలుగా ఎవరూ పట్టించుకోవడం లేదు...",
+  micStart:"🎙️ మాట్లాడండి", micStop:"⏹ ఆపండి", micListening:"వినుతున్నాను...",
+  micUnsupported:"ఈ బ్రౌజర్‌లో వాయిస్ సపోర్ట్ లేదు — టైప్ చేయవచ్చు (Chrome/Edge సిఫారసు)",
+  micDenied:"మైక్ అనుమతి లభించలేదు — టైప్ చేయండి",
+  examples:"ఉదాహరణలు:", attachPhoto:"📷 ఫోటో జోడించండి (ఐచ్ఛికం)", removePhoto:"✕ తీసివేయండి",
+  liveAnalysis:"AI విశ్లేషణ", aiDetected:"గుర్తించినవి:", aiCategory:"వర్గం", aiConfidence:"నమ్మకం", aiLocation:"ప్రాంతం", aiLanguage:"భాష",
+  aiNone:"సమాచారం తక్కువగా ఉంది — కొనసాగించండి", aiLowConf:"నమ్మకం తక్కువ — సమీక్షలో వర్గాన్ని మార్చుకోవచ్చు",
+  stepLocTitle:"సమస్య ఎక్కడ ఉంది?",
+  locDetected:"AI ప్రాంతాన్ని గుర్తించింది", locDetectedAs:"ఎంపిక చేసిన ప్రాంతం:",
+  locSearchPh:"ప్రాంతం వెతకండి (ఉదా: అమీర్‌పేట, Madhapur)", useGps:"📍 నా ప్రస్తుత స్థానం",
+  gpsLocating:"స్థానం గుర్తిస్తోంది...", gpsDone:"స్థానం గుర్తించబడింది", gpsFail:"స్థానం దొరకలేదు — వెతకండి",
+  gpsFar:"మీరు హైదరాబాద్ మెట్రో ప్రాంతం నుండి దూరంగా ఉన్నారు — సమీప ప్రాంతం చూపబడింది",
+  pinHint:"మ్యాప్‌పై నొక్కి ఖచ్చితమైన స్థానాన్ని గుర్తించవచ్చు",
+  locZone:"జోన్", notFound:"ప్రాంతం దొరకలేదు", enterLocManually:"లేదా కింది జాబితా నుండి ప్రాంతం ఎంచుకోండి:",
+  locNoneWarn:"దయచేసి ప్రాంతాన్ని నిర్ధారించండి (వెతకండి / GPS / మ్యాప్ నొక్కండి)",
+  stepReviewTitle:"అధికారిక ఫిర్యాదు — సమీక్ష",
+  officialDraft:"అధికారిక ఫిర్యాదు లేఖ", showEnglish:"English చూపించు", showOriginal:"అసలు భాషలో చూపించు",
+  fCategory:"వర్గం (మార్చుకోవచ్చు)", fPriority:"ప్రాధాన్యత స్కోరు", fReasons:"స్కోరు కారణాలు",
+  fDept:"శాఖ", fSla:"సేవా ప్రమాణం", fDays:"రోజులు",
+  fCitizen:"మీ వివరాలు (ఐచ్ఛికం)", fName:"పేరు", fNamePh:"మీ పేరు", fPhone:"ఫోన్", fPhonePh:"ఫోన్ నంబర్",
+  submitComplaint:"✅ ఫిర్యాదు సమర్పించండి",
+  letterTo:"గౌరవనీయుల అధికారి గారికి,", letterSubject:"విషయం:",
+  letterOpen:"కింద తెలిపిన సమస్యపై దయచేసి దృష్టి సారించాలని వినతి:",
+  letterReq:"దయచేసి తగిన చర్య త్వరలో తీసుకోవాలని కోరుకుంటున్నాను.",
+  letterThanks:"ధన్యవాదాలు,", letterConcerned:"శ్రద్ధ గల పౌరుడు/పౌరురాలి", letterDate:"తేదీ:", letterIdLbl:"ఫిర్యాదు ఐడి:",
+  successTitle:"ఫిర్యాదు సమర్పించబడింది!", successSub:"మీ ఫిర్యాదు నమోదైంది. ఈ ఐడితో దాన్ని ట్రాక్ చేయవచ్చు.",
+  sYourId:"మీ ఫిర్యాదు ఐడి", sDept:"శాఖకు పంపబడింది", sSla:"పరిష్కార ప్రమాణం",
+  trackNow:"🔎 ట్రాక్ చేయండి", fileAnother:"➕ మరో ఫిర్యాదు",
+  listenDraft:"🔊 వినండి", copyLetter:"📋 కాపీ", copiedToast:"లేఖ కాపీ అయింది", downloadLetter:"⬇️ డౌన్‌లోడ్", printLetter:"🖨️ ప్రింట్",
+  dashTitle:"హైదరాబాద్ లైవ్ డాష్‌బోర్డ్",
+  statTotal:"మొత్తం ఫిర్యాదులు", statOpen:"కొత్తవి", statProgress:"పురోగతిలో", statResolved:"పరిష్కరించబడ్డాయి",
+  statCritical:"తీవ్రమైనవి", statAvg:"సగటు పరిష్కారం (రోజులు)", daysUnit:"రో", avgNa:"—",
+  byStatus:"స్థితి వారీ", byCategory:"వర్గం వారీ", trend14:"14 రోజుల ధోరణి", topLoc:"ఎక్కువ ఫిర్యాదుల ప్రాంతాలు",
+  allComplaints:"అన్ని ఫిర్యాదులు", fCatAll:"అన్ని వర్గాలు", fStAll:"అన్ని స్థితులు", fSearchPh:"వెతకండి...",
+  fSortNew:"తేదీ వారీ", fSortPri:"ప్రాధాన్యత వారీ",
+  thId:"ఐడి", thCat:"వర్గం", thComplaint:"ఫిర్యాదు", thLoc:"ప్రాంతం", thDept:"శాఖ", thPri:"ప్రాధాన్యత", thStatus:"స్థితి", thDate:"తేదీ", thAction:"చర్య", viewBtn:"వివరాలు",
+  mapFallback:"ఇంటర్నెట్ లేదు — స్కీమాటిక్ మ్యాప్ చూపబడుతోంది",
+  stNew:"కొత్తది", stAck:"స్వీకరించారు", stProgress:"పురోగతిలో", stResolved:"పరిష్కారం",
+  prCritical:"తీవ్రం", prHigh:"అధికం", prMedium:"మధ్యస్థం", prLow:"తక్కువ",
+  trackTitle:"ఫిర్యాదు ట్రాకింగ్", trackSearchPh:"ఐడి నమోదు చేయండి (ఉదా: HYD-2026-0001)", trackGo:"వెతకండి",
+  myTitle:"ఈ పరికరంలో నమోదైన ఫిర్యాదులు", myNone:"ఇంకా ఫిర్యాదులు లేవు. “ఫిర్యాదు నమోదు” ట్యాబ్‌తో మొదలుపెట్టండి.",
+  tlSubmitted:"సమర్పణ", tlAck:"స్వీకరణ", tlProgress:"పని", tlResolved:"పరిష్కారం",
+  slaLeft:"{n} రోజులు మిగిలింది", slaOverdue:"గడువు దాటింది", slaSoon:"గడువు దగ్గరగా ఉంది", slaOkLbl:"ప్రమాణం లోపు", daysAgo:"{n} రోజుల క్రితం",
+  aboutTitle:"CivicSaathi గురించి", aboutWhat:"ఇది ఏమిటి?",
+  aboutWhatP:"హైదరాబాద్ పౌరుల కోసం బహుభాషా సివిక్ ఫిర్యాదు సహాయకుడు. తెలుగు (ప్రధాన భాష), హిందీ, ఇంగ్లీష్, గుజరాతీ, తమిళం, ఒడియాలో మాట్లాడండి లేదా టైప్ చేయండి — AI వర్గీకరించి, ప్రాంతాన్ని గుర్తించి, అధికారిక ఫిర్యాదు లేఖను సిద్ధం చేస్తుంది.",
+  aboutHowTitle:"ఇది ఎలా పనిచేస్తుంది?",
+  aboutHow1:"1) భాష ఎంచుకోండి → 2) సమస్య చెప్పండి (వాయిస్/టైప్) → 3) ప్రాంతం నిర్ధారించండి → 4) లేఖ సమీక్షించి సమర్పించండి.",
+  aboutHow2:"ప్రతి ఫిర్యాదు ప్రాధాన్యత స్కోరుతో సంబంధిత శాఖకు (GHMC / మెట్రో వాటర్ బోర్డ్ / ట్రాఫిక్ పోలీస్) రూట్ అవుతుంది.",
+  aboutHow3:"డాష్‌బోర్డ్‌లో మ్యాప్, ఫిల్టర్లు, స్థితి నిర్వహణ, లైవ్ సిమ్యులేషన్ ఉన్నాయి.",
+  aboutStack:"సాంకేతికత",
+  aboutStackP:"ప్రొటోటైప్: సింగిల్-ఫైల్ HTML/JS + Leaflet మ్యాప్ + CivicDB లోకల్ డేటా లేయర్ (Supabase-స్టైల్ async API). ప్రొడక్షన్: React + Supabase + Leaflet. మొత్తం ప్రాసెసింగ్ బ్రౌజర్‌లోనే.",
+  aboutPrivacy:"గోప్యత", aboutPrivacyP:"డేటా మీ బ్రౌజర్‌లోనే ఉంటుంది; ఏ సర్వర్‌కీ పంపబడదు. పేరు, ఫోన్ ఐచ్ఛికం.",
+  aboutTrust:"నమ్మకం", aboutTrustP:"ఇది ప్రొటోటైప్ డెమో — సీడ్ డేటా ఊహాత్మకం, SLA విలువలు సూచనాత్మకం. అధికారిక GHMC హెల్ప్‌లైన్: 040-21111111.",
+  resetDemo:"డెమో రీసెట్", exportData:"డేటా ఎక్స్‌పోర్ట్",
+  resetAsk:"డెమో డేటాను రీసెట్ చేయాలా? మీ ఫిర్యాదులు కూడా తుడిచివేయబడతాయి.", exportDone:"JSON ఫైల్ డౌన్‌లోడ్ అయింది",
+  footerNote:"తెలుగు ప్రాధాన్యం · హైదరాబాద్ ప్రజల కోసం · మీ డేటా మీ బ్రౌజర్‌లోనే", footerProto:"ప్రొటోటైప్ వెర్షన్",
+  toastNewComplaint:"కొత్త ఫిర్యాదు", toastResolved:"పరిష్కరించబడింది",
+  needDesc:"దయచేసి ముందుగా సమస్యను వివరించండి", needLoc:"దయచేసి ప్రాంతాన్ని నిర్ధారించండి",
+  statusChanged:"స్థితి మార్చబడింది", errGeneric:"ఏదో తప్పు జరిగింది — మళ్ళీ ప్రయత్నించండి",
+  next:"కొనసాగించండి →", back:"← వెనుకకు", closeBtn:"మూసివేయండి"
+},
+/* ---- ENGLISH ---- */
+en: {
+  tagline:"Your city, your voice — complain in your own language",
+  language:"Language", tabFile:"File complaint", tabDash:"Dashboard", tabTrack:"Track",
+  about:"About", liveBadge:"LIVE", liveSim:"Live mode",
+  stepLang:"1 · Language", stepDescribe:"2 · Describe", stepLocation:"3 · Location", stepReview:"4 · Review", stepDone:"Submitted",
+  stepLangTitle:"Choose the language you are most comfortable with",
+  stepLangNote:"The whole app switches to this language. You can speak or type your complaint.",
+  langPriority:"Priority", langSwitchNote:"You can change the language anytime from the selector above.",
+  stepDescribeTitle:"Describe the problem in your own words",
+  describeHint:"Tap the mic and speak, or just type — the AI classifies your complaint and prepares the official letter.",
+  describePh:"e.g. There is a big pothole in our lane, nobody has fixed it for two weeks...",
+  micStart:"🎙️ Speak", micStop:"⏹ Stop", micListening:"Listening...",
+  micUnsupported:"Voice input is not supported in this browser — typing always works (Chrome/Edge recommended)",
+  micDenied:"Microphone permission was denied — please type instead",
+  examples:"Examples:", attachPhoto:"📷 Attach photo (optional)", removePhoto:"✕ Remove",
+  liveAnalysis:"AI analysis", aiDetected:"Detected:", aiCategory:"Category", aiConfidence:"Confidence", aiLocation:"Location", aiLanguage:"Language",
+  aiNone:"Not enough information yet — keep going", aiLowConf:"Low confidence — you can change the category during review",
+  stepLocTitle:"Where is the problem?",
+  locDetected:"AI detected the location", locDetectedAs:"Selected location:",
+  locSearchPh:"Search locality (e.g. Ameerpet, Madhapur)", useGps:"📍 Use my location",
+  gpsLocating:"Locating...", gpsDone:"Location found", gpsFail:"Could not get location — please search",
+  gpsFar:"You appear to be outside Hyderabad metro — nearest locality shown",
+  pinHint:"Tap the map to mark the exact spot",
+  locZone:"Zone", notFound:"No matching locality", enterLocManually:"Or pick the locality from the list below:",
+  locNoneWarn:"Please confirm a location (search / GPS / tap the map)",
+  stepReviewTitle:"Official complaint — review",
+  officialDraft:"Official complaint letter", showEnglish:"Show English", showOriginal:"Show original language",
+  fCategory:"Category (editable)", fPriority:"Priority score", fReasons:"Why this score",
+  fDept:"Department", fSla:"Service standard", fDays:"days",
+  fCitizen:"Your details (optional)", fName:"Name", fNamePh:"Your name", fPhone:"Phone", fPhonePh:"Phone number",
+  submitComplaint:"✅ Submit complaint",
+  letterTo:"To, The Concerned Officer,", letterSubject:"Subject:",
+  letterOpen:"I wish to bring the following issue to your kind attention:",
+  letterReq:"I request you to kindly take the necessary action at the earliest.",
+  letterThanks:"Thanking you,", letterConcerned:"A concerned citizen", letterDate:"Date:", letterIdLbl:"Complaint ID:",
+  successTitle:"Complaint submitted!", successSub:"Your complaint is registered. Track it anytime with this ID.",
+  sYourId:"Your complaint ID", sDept:"Routed to", sSla:"Resolution standard",
+  trackNow:"🔎 Track it", fileAnother:"➕ File another",
+  listenDraft:"🔊 Listen", copyLetter:"📋 Copy", copiedToast:"Letter copied", downloadLetter:"⬇️ Download", printLetter:"🖨️ Print",
+  dashTitle:"Hyderabad live dashboard",
+  statTotal:"Total complaints", statOpen:"New", statProgress:"In progress", statResolved:"Resolved",
+  statCritical:"Critical open", statAvg:"Avg resolution (days)", daysUnit:"d", avgNa:"—",
+  byStatus:"By status", byCategory:"By category", trend14:"14-day trend", topLoc:"Top localities",
+  allComplaints:"All complaints", fCatAll:"All categories", fStAll:"All statuses", fSearchPh:"Search...",
+  fSortNew:"Newest first", fSortPri:"Priority first",
+  thId:"ID", thCat:"Category", thComplaint:"Complaint", thLoc:"Locality", thDept:"Dept", thPri:"Priority", thStatus:"Status", thDate:"Date", thAction:"Action", viewBtn:"Details",
+  mapFallback:"No internet — showing schematic map",
+  stNew:"New", stAck:"Acknowledged", stProgress:"In progress", stResolved:"Resolved",
+  prCritical:"Critical", prHigh:"High", prMedium:"Medium", prLow:"Low",
+  trackTitle:"Track your complaint", trackSearchPh:"Enter complaint ID (e.g. HYD-2026-0001)", trackGo:"Find",
+  myTitle:"Complaints filed from this device", myNone:"Nothing yet. Start from the File complaint tab.",
+  tlSubmitted:"Submitted", tlAck:"Acknowledged", tlProgress:"Work", tlResolved:"Resolved",
+  slaLeft:"{n} days left", slaOverdue:"Overdue", slaSoon:"Due very soon", slaOkLbl:"Within standard", daysAgo:"{n} days ago",
+  aboutTitle:"About CivicSaathi", aboutWhat:"What is this?",
+  aboutWhatP:"A multilingual civic complaint assistant for Hyderabad. Speak or type in Telugu (first language), Hindi, English, Gujarati, Tamil or Odia — the AI classifies the issue, detects the locality and drafts the official complaint letter.",
+  aboutHowTitle:"How it works",
+  aboutHow1:"1) Choose language → 2) Describe the problem (voice or text) → 3) Confirm the location → 4) Review the letter and submit.",
+  aboutHow2:"Every complaint gets a transparent priority score and is routed to the responsible department (GHMC / Metro Water Board / Traffic Police).",
+  aboutHow3:"The dashboard shows a live map, filters, status workflow and a live incoming-complaint simulation.",
+  aboutStack:"Technology",
+  aboutStackP:"Prototype: single-file HTML/JS + Leaflet maps + CivicDB local data layer (Supabase-style async API). Production: React + Supabase + Leaflet. All processing runs in your browser.",
+  aboutPrivacy:"Privacy", aboutPrivacyP:"Data stays in your browser; nothing is sent to any server. Name and phone are optional.",
+  aboutTrust:"Trust", aboutTrustP:"This is a prototype demo — seed data is illustrative and SLA values are indicative. Official GHMC helpline: 040-21111111.",
+  resetDemo:"Reset demo", exportData:"Export data",
+  resetAsk:"Reset demo data? Your own complaints will also be cleared.", exportDone:"JSON file downloaded",
+  footerNote:"Telugu first · Built for the people of Hyderabad · Your data stays in your browser", footerProto:"prototype build",
+  toastNewComplaint:"New complaint", toastResolved:"Resolved",
+  needDesc:"Please describe the problem first", needLoc:"Please confirm the location",
+  statusChanged:"Status updated", errGeneric:"Something went wrong — please try again",
+  next:"Continue →", back:"← Back", closeBtn:"Close"
+}
+};
+Object.assign(I18N, {
+/* ---- HINDI ---- */
+hi: {
+  tagline:"आपका शहर, आपकी आवाज़ — शिकायत अपनी भाषा में",
+  language:"भाषा", tabFile:"शिकायत दर्ज करें", tabDash:"डैशबोर्ड", tabTrack:"ट्रैक",
+  about:"ऐप के बारे में", liveBadge:"लाइव", liveSim:"लाइव मोड",
+  stepLang:"1 · भाषा", stepDescribe:"2 · समस्या", stepLocation:"3 · जगह", stepReview:"4 · समीक्षा", stepDone:"जमा हुआ",
+  stepLangTitle:"अपनी सुविधा की भाषा चुनें",
+  stepLangNote:"पूरा ऐप इसी भाषा में चलेगा। शिकायत बोलकर या टाइप करके दें।",
+  langPriority:"प्राथमिकता", langSwitchNote:"भाषा ऊपर दिए चुनाव से कभी भी बदलें।",
+  stepDescribeTitle:"समस्या अपने शब्दों में बताएँ",
+  describeHint:"माइक दबाकर बोलें या टाइप करें — AI शिकायत पहचानकर आधिकारिक पत्र तैयार करता है।",
+  describePh:"जैसे: हमारी गली में बड़ा गड्ढा है, दो हफ्ते से कोई ध्यान नहीं दे रहा...",
+  micStart:"🎙️ बोलें", micStop:"⏹ रोकें", micListening:"सुन रहा हूँ...",
+  micUnsupported:"इस ब्राउज़र में आवाज़ सुनना उपलब्ध नहीं — टाइप करें (Chrome/Edge बेहतर)",
+  micDenied:"माइक की अनुमति नहीं मिली — कृपया टाइप करें",
+  examples:"उदाहरण:", attachPhoto:"📷 फोटो जोड़ें (वैकल्पिक)", removePhoto:"✕ हटाएँ",
+  liveAnalysis:"AI विश्लेषण", aiDetected:"पहचाना गया:", aiCategory:"श्रेणी", aiConfidence:"विश्वास", aiLocation:"जगह", aiLanguage:"भाषा",
+  aiNone:"अभी जानकारी कम है — जारी रखें", aiLowConf:"विश्वास कम — समीक्षा में श्रेणी बदल सकते हैं",
+  stepLocTitle:"समस्या कहाँ है?",
+  locDetected:"AI ने जगह पहचानी", locDetectedAs:"चुनी गई जगह:",
+  locSearchPh:"इलाका खोजें (जैसे अमीरपेट, मधापुर)", useGps:"📍 मेरी लोकेशन",
+  gpsLocating:"लोकेशन ली जा रही है...", gpsDone:"लोकेशन मिल गई", gpsFail:"लोकेशन नहीं मिली — खोजें",
+  gpsFar:"आप हैदराबाद मेट्रो से बाहर जान पड़ते हैं — नज़दीकी इलाका दिखाया गया",
+  pinHint:"सही जगह चुनने के लिए नक़्शे पर टैप करें",
+  locZone:"ज़ोन", notFound:"कोई इलाका नहीं मिला", enterLocManually:"या नीचे की सूची से इलाका चुनें:",
+  locNoneWarn:"कृपया जगह तय करें (खोजें / GPS / नक़्शा)",
+  stepReviewTitle:"आधिकारिक शिकायत — समीक्षा",
+  officialDraft:"आधिकारिक शिकायत पत्र", showEnglish:"English दिखाएँ", showOriginal:"मूल भाषा में दिखाएँ",
+  fCategory:"श्रेणी (बदल सकते हैं)", fPriority:"प्राथमिकता स्कोर", fReasons:"स्कोर के कारण",
+  fDept:"विभाग", fSla:"सेवा मानक", fDays:"दिन",
+  fCitizen:"आपकी जानकारी (वैकल्पिक)", fName:"नाम", fNamePh:"आपका नाम", fPhone:"फ़ोन", fPhonePh:"फ़ोन नंबर",
+  submitComplaint:"✅ शिकायत जमा करें",
+  letterTo:"सेवा में, संबंधित अधिकारी महोदय,", letterSubject:"विषय:",
+  letterOpen:"निम्नलिखित समस्या पर कृपया कृपा कर ध्यान दें:",
+  letterReq:"शीघ्र आवश्यक कदम उठाने की प्रार्थना है।",
+  letterThanks:"सादर,", letterConcerned:"एक जागरूक नागरिक", letterDate:"दिनांक:", letterIdLbl:"शिकायत आईडी:",
+  successTitle:"शिकायत जमा हो गई!", successSub:"आपकी शिकायत दर्ज हो गई। इस आईडी से ट्रैक करें।",
+  sYourId:"आपकी शिकायत आईडी", sDept:"विभाग को भेजा गया", sSla:"समाधान मानक",
+  trackNow:"🔎 ट्रैक करें", fileAnother:"➕ और शिकायत दर्ज करें",
+  listenDraft:"🔊 सुनें", copyLetter:"📋 कॉपी", copiedToast:"पत्र कॉपी हुआ", downloadLetter:"⬇️ डाउनलोड", printLetter:"🖨️ प्रिंट",
+  dashTitle:"हैदराबाद लाइव डैशबोर्ड",
+  statTotal:"कुल शिकायतें", statOpen:"नई", statProgress:"कार्यरत", statResolved:"समाधान",
+  statCritical:"गंभीर (बाकी)", statAvg:"औसत समाधान (दिन)", daysUnit:"दि", avgNa:"—",
+  byStatus:"स्थिति अनुसार", byCategory:"श्रेणी अनुसार", trend14:"14 दिन का रुझान", topLoc:"मुख्य इलाके",
+  allComplaints:"सभी शिकायतें", fCatAll:"सभी श्रेणियाँ", fStAll:"सभी स्थितियाँ", fSearchPh:"खोजें...",
+  fSortNew:"नई पहले", fSortPri:"प्राथमिकता पहले",
+  thId:"आईडी", thCat:"श्रेणी", thComplaint:"शिकायत", thLoc:"इलाका", thDept:"विभाग", thPri:"प्राथमिकता", thStatus:"स्थिति", thDate:"दिनांक", thAction:"कार्रवाई", viewBtn:"विवरण",
+  mapFallback:"इंटरनेट नहीं — रेखाचित्र नक़्शा",
+  stNew:"नई", stAck:"स्वीकृत", stProgress:"कार्यरत", stResolved:"समाधान",
+  prCritical:"गंभीर", prHigh:"उच्च", prMedium:"मध्यम", prLow:"कम",
+  trackTitle:"अपनी शिकायत ट्रैक करें", trackSearchPh:"शिकायत आईडी डालें (जैसे HYD-2026-0001)", trackGo:"खोजें",
+  myTitle:"इसी डिवाइस से दर्ज शिकायतें", myNone:"अभी कुछ नहीं। “शिकायत दर्ज करें” से शुरू करें।",
+  tlSubmitted:"जमा", tlAck:"स्वीकृत", tlProgress:"काम", tlResolved:"समाधान",
+  slaLeft:"{n} दिन बाकी", slaOverdue:"समय बीत गया", slaSoon:"जल्द समय पूरा", slaOkLbl:"मानक के भीतर", daysAgo:"{n} दिन पहले",
+  aboutTitle:"CivicSaathi के बारे में", aboutWhat:"यह क्या है?",
+  aboutWhatP:"हैदराबाद के लोगों के लिए बहुभाषी सिविक शिकायत सहायक। तेलुगु (प्रमुख), हिन्दी, अंग्रेज़ी, गुजराती, तमिल, ओड़िया में बोलें या लिखें — AI श्रेणी पहचानता है, जगह ढूँढता है और आधिकारिक पत्र तैयार करता है।",
+  aboutHowTitle:"यह कैसे काम करता है?",
+  aboutHow1:"1) भाषा चुनें → 2) समस्या बताएँ (बोलें/लिखें) → 3) जगह तय करें → 4) पत्र देखकर जमा करें।",
+  aboutHow2:"हर शिकायत को पारदर्शी प्राथमिकता स्कोर मिलता है और वह ज़िम्मेदार विभाग (GHMC / मेट्रो वाटर / ट्रैफ़िक पुलिस) को भेजी जाती है।",
+  aboutHow3:"डैशबोर्ड में नक़्शा, फ़िल्टर, स्थिति प्रबंधन और लाइव सिमुलेशन हैं।",
+  aboutStack:"तकनीक", aboutStackP:"प्रोटोटाइप: सिंगल-फ़ाइल HTML/JS + Leaflet नक़्शे + CivicDB लोकल डेटा लेयर (Supabase-शैली async API)। प्रोडक्शन: React + Supabase + Leaflet। सब कुछ ब्राउज़र में।",
+  aboutPrivacy:"गोपनीयता", aboutPrivacyP:"डेटा आपके ब्राउज़र में ही रहता है; किसी सर्वर पर नहीं जाता। नाम/फ़ोन वैकल्पिक हैं।",
+  aboutTrust:"भरोसा", aboutTrustP:"यह प्रोटोटाइप डेमो है — सीड डेटा उदाहरण है, SLA मान सांकेतिक हैं। आधिकारिक GHMC हेल्पलाइन: 040-21111111।",
+  resetDemo:"डेमो रीसेट", exportData:"डेटा एक्सपोर्ट",
+  resetAsk:"डेमो डेटा रीसेट करें? आपकी शिकायतें भी हट जाएँगी।", exportDone:"JSON फ़ाइल डाउनलोड हुई",
+  footerNote:"पहले तेलुगु · हैदराबाद के लोगों के लिए · डेटा आपके ब्राउज़र में", footerProto:"प्रोटोटाइप",
+  toastNewComplaint:"नई शिकायत", toastResolved:"समाधान हुआ",
+  needDesc:"पहले समस्या बताएँ", needLoc:"कृपया जगह तय करें",
+  statusChanged:"स्थिति बदली गई", errGeneric:"कुछ गड़बड़ हुई — फिर कोशिश करें",
+  next:"आगे →", back:"← पीछे", closeBtn:"बंद करें"
+},
+/* ---- GUJARATI ---- */
+gu: {
+  tagline:"તમારું શહેર, તમારો અવાજ — ફરિયાદ તમારી ભાષામાં",
+  language:"ભાષા", tabFile:"ફરિયાદ નોંધો", tabDash:"ડેશબોર્ડ", tabTrack:"ટ્રેક",
+  about:"એપ વિશે", liveBadge:"લાઇવ", liveSim:"લાઇવ મોડ",
+  stepLang:"1 · ભાષા", stepDescribe:"2 · સમસ્યા", stepLocation:"3 · જગ્યા", stepReview:"4 · સમીક્ષા", stepDone:"સબમિટ",
+  stepLangTitle:"તમને સરળ લાગે એવી ભાષા પસંદ કરો",
+  stepLangNote:"આખી એપ આ ભાષામાં ચાલશે. ફરિયાદ બોલી શકો છો કે લખી શકો છો.",
+  langPriority:"પ્રાથમિકતા", langSwitchNote:"ઉપરની ભાષા પસંદગીથી ક્યારેય બદલી શકાય.",
+  stepDescribeTitle:"સમસ્યા તમારા શબ્દોમાં કહો",
+  describeHint:"માઇક દબાવીને બોલો કે લખો — AI ફરિયાદ ઓળખીને સત્તાવાર પત્ર તૈયાર કરશે.",
+  describePh:"જેમ કે: અમારી ગલીમાં મોટો ખાડો છે, બે અઠવાડિયાથી કોઈ ધ્યાન નથી આપતું...",
+  micStart:"🎙️ બોલો", micStop:"⏹ રોકો", micListening:"સાંભળી રહ્યો છું...",
+  micUnsupported:"આ બ્રાઉઝરમાં વૉઇસ સપોર્ટ નથી — લખી શકો છો (Chrome/Edge સૂચવેલ)",
+  micDenied:"માઇકની મંજૂરી મળી નહીં — લખો",
+  examples:"ઉદાહરણ:", attachPhoto:"📷 ફોટો ઉમેરો (વૈકલ્પિક)", removePhoto:"✕ દૂર કરો",
+  liveAnalysis:"AI વિશ્લેષણ", aiDetected:"ઓળખાયું:", aiCategory:"શ્રેણી", aiConfidence:"વિશ્વાસ", aiLocation:"જગ્યા", aiLanguage:"ભાષા",
+  aiNone:"હજુ માહિતી ઓછી છે — ચાલુ રાખો", aiLowConf:"વિશ્વાસ ઓછો — સમીક્ષામાં શ્રેણી બદલી શકાય",
+  stepLocTitle:"સમસ્યા ક્યાં છે?",
+  locDetected:"AI એ જગ્યા ઓળખી", locDetectedAs:"પસંદ કરેલી જગ્યા:",
+  locSearchPh:"વિસ્તાર શોધો (જેમ કે અમેરપેટ)", useGps:"📍 મારી લોકેશન",
+  gpsLocating:"લોકેશન લેવાઈ રહી છે...", gpsDone:"લોકેશન મળી ગઈ", gpsFail:"લોકેશન મળી નહીં — શોધો",
+  gpsFar:"તમે હૈદરાબાદ મેટ્રોથી બહાર જણાય છો — નજીકનો વિસ્તાર બતાવ્યો",
+  pinHint:"ચોક્કસ જગ્યા માટે નકશા પર ટેપ કરો",
+  locZone:"ઝોન", notFound:"વિસ્તાર મળ્યો નહીં", enterLocManually:"કે નીચેની યાદીમાંથી વિસ્તાર પસંદ કરો:",
+  locNoneWarn:"કૃપા કરી જગ્યા નક્કી કરો (શોધો / GPS / નકશો)",
+  stepReviewTitle:"સત્તાવાર ફરિયાદ — સમીક્ષા",
+  officialDraft:"સત્તાવાર ફરિયાદ પત્ર", showEnglish:"English બતાવો", showOriginal:"મૂળ ભાષામાં બતાવો",
+  fCategory:"શ્રેણી (બદલી શકાય)", fPriority:"પ્રાથમિકતા સ્કોર", fReasons:"સ્કોરના કારણો",
+  fDept:"વિભાગ", fSla:"સેવા ધોરણ", fDays:"દિવસ",
+  fCitizen:"તમારી વિગતો (વૈકલ્પિક)", fName:"નામ", fNamePh:"તમારું નામ", fPhone:"ફોન", fPhonePh:"ફોન નંબર",
+  submitComplaint:"✅ ફરિયાદ સબમિટ કરો",
+  letterTo:"સેવામાં, સંબંધિત અધિકારીશ્રી,", letterSubject:"વિષય:",
+  letterOpen:"નીચેની સમસ્યા પર કૃપા કરી ધ્યાન આપવા વિનંતી:",
+  letterReq:"વહેલી તકે જરૂરી પગલાં લેવા વિનંતી છે.",
+  letterThanks:"આભાર,", letterConcerned:"એક જાગૃત નાગરિક", letterDate:"તારીખ:", letterIdLbl:"ફરિયાદ આઈડી:",
+  successTitle:"ફરિયાદ સબમિટ થઈ!", successSub:"તમારી ફરિયાદ નોંધાઈ. આ આઈડીથી ટ્રેક કરો.",
+  sYourId:"તમારી ફરિયાદ આઈડી", sDept:"વિભાગને મોકલાઈ", sSla:"ઉકેલ ધોરણ",
+  trackNow:"🔎 ટ્રેક કરો", fileAnother:"➕ બીજી ફરિયાદ",
+  listenDraft:"🔊 સાંભળો", copyLetter:"📋 કૉપિ", copiedToast:"પત્ર કૉપિ થયું", downloadLetter:"⬇️ ડાઉનલોડ", printLetter:"🖨️ પ્રિન્ટ",
+  dashTitle:"હૈદરાબાદ લાઇવ ડેશબોર્ડ",
+  statTotal:"કુલ ફરિયાદો", statOpen:"નવી", statProgress:"પ્રગતિમાં", statResolved:"ઉકેલાયેલી",
+  statCritical:"ગંભીર બાકી", statAvg:"સરેરાશ ઉકેલ (દિવસ)", daysUnit:"દિ", avgNa:"—",
+  byStatus:"સ્થિતિ પ્રમાણે", byCategory:"શ્રેણી પ્રમાણે", trend14:"14 દિવસની વૃદ્ધિ", topLoc:"મુખ્ય વિસ્તારો",
+  allComplaints:"બધી ફરિયાદો", fCatAll:"બધી શ્રેણીઓ", fStAll:"બધી સ્થિતિઓ", fSearchPh:"શોધો...",
+  fSortNew:"નવી પહેલા", fSortPri:"પ્રાથમિકતા પહેલા",
+  thId:"આઈડી", thCat:"શ્રેણી", thComplaint:"ફરિયાદ", thLoc:"વિસ્તાર", thDept:"વિભાગ", thPri:"પ્રાથમિકતા", thStatus:"સ્થિતિ", thDate:"તારીખ", thAction:"ક્રિયા", viewBtn:"વિગતો",
+  mapFallback:"ઇન્ટરનેટ નથી — રેખાચિત્ર નકશો",
+  stNew:"નવી", stAck:"સ્વીકૃત", stProgress:"પ્રગતિમાં", stResolved:"ઉકેલાયેલી",
+  prCritical:"ગંભીર", prHigh:"ઊંચી", prMedium:"મધ્યમ", prLow:"નીચી",
+  trackTitle:"તમારી ફરિયાદ ટ્રેક કરો", trackSearchPh:"ફરિયાદ આઈડી નાખો (જેમ કે HYD-2026-0001)", trackGo:"શોધો",
+  myTitle:"આ ઉપકરણથી નોંધાયેલી ફરિયાદો", myNone:"હજુ કંઈ નહીં. “ફરિયાદ નોંધો” થી શરૂ કરો.",
+  tlSubmitted:"સબમિટ", tlAck:"સ્વીકૃત", tlProgress:"કામ", tlResolved:"ઉકેલ",
+  slaLeft:"{n} દિવસ બાકી", slaOverdue:"મુદત વીતી", slaSoon:"મુદત નજીક", slaOkLbl:"ધોરણમાં", daysAgo:"{n} દિવસ પહેલાં",
+  aboutTitle:"CivicSaathi વિશે", aboutWhat:"આ શું છે?",
+  aboutWhatP:"હૈદરાબાદના લોકો માટે બહુભાષી સિવિક ફરિયાદ સાથી. તેલુગુ (મુખ્ય), હિન્દી, અંગ્રેજી, ગુજરાતી, તમિલ, ઓડિયામાં બોલો કે લખો — AI શ્રેણી ઓળખે, જગ્યા શોધે અને સત્તાવાર પત્ર તૈયાર કરે.",
+  aboutHowTitle:"તે કેવી રીતે કામ કરે છે?",
+  aboutHow1:"1) ભાષા પસંદ કરો → 2) સમસ્યા કહો (અવાજ/લખાણ) → 3) જગ્યા નક્કી કરો → 4) પત્ર જોઈ સબમિટ કરો.",
+  aboutHow2:"દરેક ફરિયાદને પારદર્શક પ્રાથમિકતા સ્કોર મળે અને જવાબદાર વિભાગને (GHMC / મેટ્રો વોટર / ટ્રાફિક પોલીસ) મોકલાય.",
+  aboutHow3:"ડેશબોર્ડમાં નકશો, ફિલ્ટર, સ્થિતિ સંચાલન અને લાઇવ સિમ્યુલેશન છે.",
+  aboutStack:"ટેકનોલોજી", aboutStackP:"પ્રોટોટાઇપ: સિંગલ-ફાઇલ HTML/JS + Leaflet નકશા + CivicDB લોકલ ડેટા લેયર (Supabase-શૈલી async API). પ્રોડક્શન: React + Supabase + Leaflet. બધું બ્રાઉઝરમાં.",
+  aboutPrivacy:"ગોપનીયતા", aboutPrivacyP:"ડેટા તમારા બ્રાઉઝરમાં જ રહે; કોઈ સર્વર પર જતો નથી. નામ/ફોન વૈકલ્પિક.",
+  aboutTrust:"વિશ્વાસ", aboutTrustP:"આ પ્રોટોટાઇપ ડેમો છે — સીડ ડેટા ઉદાહરણરૂપ, SLA મૂલ્યો સંકેતાત્મક. સત્તાવાર GHMC હેલ્પલાઇન: 040-21111111.",
+  resetDemo:"ડેમો રીસેટ", exportData:"ડેટા એક્સપોર્ટ",
+  resetAsk:"ડેમો ડેટા રીસેટ કરવો? તમારી ફરિયાદો પણ ભૂંસાઈ જશે.", exportDone:"JSON ફાઇલ ડાઉનલોડ થઈ",
+  footerNote:"પહેલા તેલુગુ · હૈદરાબાદના લોકો માટે · ડેટા તમારા બ્રાઉઝરમાં", footerProto:"પ્રોટોટાઇપ",
+  toastNewComplaint:"નવી ફરિયાદ", toastResolved:"ઉકેલાઈ",
+  needDesc:"પહેલા સમસ્યા કહો", needLoc:"કૃપા કરી જગ્યા નક્કી કરો",
+  statusChanged:"સ્થિતિ બદલાઈ", errGeneric:"કંઈક ખોટું થયું — ફરી પ્રયત્ન કરો",
+  next:"આગળ →", back:"← પાછળ", closeBtn:"બંધ કરો"
+}
+});
+Object.assign(I18N, {
+/* ---- TAMIL ---- */
+ta: {
+  tagline:"உங்கள் நகரம், உங்கள் குரல் — புகார் உங்கள் மொழியில்",
+  language:"மொழி", tabFile:"புகார் பதிவு", tabDash:"டாஷ்போர்டு", tabTrack:"கண்காணிப்பு",
+  about:"ஆப்பைப் பற்றி", liveBadge:"நேரலை", liveSim:"நேரலை முறை",
+  stepLang:"1 · மொழி", stepDescribe:"2 · பிரச்சினை", stepLocation:"3 · இடம்", stepReview:"4 · மதிப்பாய்வு", stepDone:"சமர்ப்பிக்கப்பட்டது",
+  stepLangTitle:"உங்களுக்கு இயல்பான மொழியைத் தேர்ந்தெடுங்கள்",
+  stepLangNote:"முழு ஆப்பும் இந்த மொழிக்கு மாறும். புகாரை பேசலாம் அல்லது தட்டச்சு செய்யலாம்.",
+  langPriority:"முன்னுரிமை", langSwitchNote:"மொழியை மேலே உள்ள தேர்விலிருந்து எப்போதும் மாற்றலாம்.",
+  stepDescribeTitle:"பிரச்சினையை உங்கள் சொற்களில் சொல்லுங்கள்",
+  describeHint:"மைக்கை அழுத்தி பேசுங்கள் அல்லது தட்டச்சு செய்யுங்கள் — AI புகாரை அடையாளம் கண்டு அதிகாரபூர்வ மடலைத் தயார் செய்யும்.",
+  describePh:"எ.கா: எங்கள் தெருவில் பெரிய குழி உள்ளது, இரண்டு வாரங்களாக யாரும் சரிசெய்யவில்லை...",
+  micStart:"🎙️ பேசுங்கள்", micStop:"⏹ நிறுத்து", micListening:"கேட்கிறேன்...",
+  micUnsupported:"இந்த உலாவியில் குரல் ஆதரவு இல்லை — தட்டச்சு செய்யுங்கள் (Chrome/Edge பரிந்துரை)",
+  micDenied:"மைக் அனுமதி மறுக்கப்பட்டது — தயவுசெய்து தட்டச்சு செய்யுங்கள்",
+  examples:"எடுத்துக்காட்டுகள்:", attachPhoto:"📷 புகைப்படம் இணைக்க (விருப்பம்)", removePhoto:"✕ நீக்கு",
+  liveAnalysis:"AI பகுப்பாய்வு", aiDetected:"கண்டறியப்பட்டது:", aiCategory:"வகை", aiConfidence:"நம்பகத்தன்மை", aiLocation:"இடம்", aiLanguage:"மொழி",
+  aiNone:"இன்னும் தகவல் குறைவு — தொடரவும்", aiLowConf:"நம்பகத்தன்மை குறைவு — மதிப்பாய்வில் வகையை மாற்றலாம்",
+  stepLocTitle:"பிரச்சினை எங்கே உள்ளது?",
+  locDetected:"AI இடத்தைக் கண்டறிந்தது", locDetectedAs:"தேர்ந்த இடம்:",
+  locSearchPh:"பகுதியைத் தேடுங்கள் (எ.கா. அமீர்பேட்)", useGps:"📍 என் இருப்பிடம்",
+  gpsLocating:"இருப்பிடம் கண்டறியப்படுகிறது...", gpsDone:"இருப்பிடம் கிடைத்தது", gpsFail:"இருப்பிடம் கிடைக்கவில்லை — தேடுங்கள்",
+  gpsFar:"நீங்கள் ஹைதராபாத் மெட்ரோவுக்கு வெளியே இருப்பதாகத் தெரிகிறது — அருகிலுள்ள பகுதி காட்டப்படுகிறது",
+  pinHint:"சரியான இடத்தைக் குறிக்க வரைபடத்தைத் தட்டுங்கள்",
+  locZone:"மண்டலம்", notFound:"பகுதி கிடைக்கவில்லை", enterLocManually:"அல்லது கீழே உள்ள பட்டியலிலிருந்து பகுதியைத் தேர்ந்தெடுங்கள்:",
+  locNoneWarn:"இடத்தை உறுதி செய்யுங்கள் (தேடல் / GPS / வரைபடம்)",
+  stepReviewTitle:"அதிகாரபூர்வ புகார் — மதிப்பாய்வு",
+  officialDraft:"அதிகாரபூர்வ புகார் மடல்", showEnglish:"English காட்டு", showOriginal:"மூல மொழியில் காட்டு",
+  fCategory:"வகை (மாற்றலாம்)", fPriority:"முன்னுரிமை மதிப்பெண்", fReasons:"மதிப்பெண் காரணங்கள்",
+  fDept:"துறை", fSla:"சேவை தரம்", fDays:"நாட்கள்",
+  fCitizen:"உங்கள் விவரங்கள் (விருப்பம்)", fName:"பெயர்", fNamePh:"உங்கள் பெயர்", fPhone:"தொலைபேசி", fPhonePh:"தொலைபேசி எண்",
+  submitComplaint:"✅ புகார் சமர்ப்பிக்கவும்",
+  letterTo:"சேவையில், சம்பந்தப்பட்ட அதிகாரி அவர்களே,", letterSubject:"பொருள்:",
+  letterOpen:"கீழ்க்காணும் பிரச்சினைக்கு தயவுசெய்து கவனம் தருமாறு வேண்டுகிறேன்:",
+  letterReq:"விரைவாக தேவையான நடவடிக்கை எடுக்குமாறு கேட்டுக்கொள்கிறேன்.",
+  letterThanks:"நன்றியுடன்,", letterConcerned:"ஒரு கவலையுள்ள குடிமகன்", letterDate:"தேதி:", letterIdLbl:"புகார் எண்:",
+  successTitle:"புகார் சமர்ப்பிக்கப்பட்டது!", successSub:"உங்கள் புகார் பதிவு செய்யப்பட்டது. இந்த எண்ணால் கண்காணிக்கலாம்.",
+  sYourId:"உங்கள் புகார் எண்", sDept:"அனுப்பப்பட்ட துறை", sSla:"தீர்வு தரம்",
+  trackNow:"🔎 கண்காணிக்கவும்", fileAnother:"➕ மற்றொன்று பதிவு",
+  listenDraft:"🔊 கேளுங்கள்", copyLetter:"📋 நகலெடு", copiedToast:"மடல் நகலெடுக்கப்பட்டது", downloadLetter:"⬇️ பதிவிறக்கு", printLetter:"🖨️ அச்சிடு",
+  dashTitle:"ஹைதராபாத் நேரலை டாஷ்போர்டு",
+  statTotal:"மொத்த புகார்கள்", statOpen:"புதிய", statProgress:"நடந்து வருகிறது", statResolved:"தீர்க்கப்பட்டது",
+  statCritical:"முக்கிய நிலுவை", statAvg:"சராசரி தீர்வு (நாட்கள்)", daysUnit:"நா", avgNa:"—",
+  byStatus:"நிலை வாரியாக", byCategory:"வகை வாரியாக", trend14:"14 நாட்கள் போக்கு", topLoc:"முதன்மை பகுதிகள்",
+  allComplaints:"அனைத்து புகார்களும்", fCatAll:"அனைத்து வகைகளும்", fStAll:"அனைத்து நிலைகளும்", fSearchPh:"தேடுங்கள்...",
+  fSortNew:"புதியவை முதலில்", fSortPri:"முன்னுரிமை முதலில்",
+  thId:"எண்", thCat:"வகை", thComplaint:"புகார்", thLoc:"பகுதி", thDept:"துறை", thPri:"முன்னுரிமை", thStatus:"நிலை", thDate:"தேதி", thAction:"செயல்", viewBtn:"விவரம்",
+  mapFallback:"இணையம் இல்லை — வரைபடக் காட்சி",
+  stNew:"புதியது", stAck:"ஏற்கப்பட்டது", stProgress:"நடந்து வருகிறது", stResolved:"தீர்ந்தது",
+  prCritical:"மிக முக்கியம்", prHigh:"உயர்ந்த", prMedium:"நடுத்தரம்", prLow:"குறைவு",
+  trackTitle:"உங்கள் புகாரைக் கண்காணிக்கவும்", trackSearchPh:"புகார் எண்ணை உள்ளிடுங்கள் (எ.கா. HYD-2026-0001)", trackGo:"தேடு",
+  myTitle:"இந்த சாதனத்தில் பதிவான புகார்கள்", myNone:"இன்னும் எதுவும் இல்லை. “புகார் பதிவு” மூலம் தொடங்குங்கள்.",
+  tlSubmitted:"சமர்ப்பிப்பு", tlAck:"ஏற்பு", tlProgress:"வேலை", tlResolved:"தீர்வு",
+  slaLeft:"{n} நாட்கள் உள்ளன", slaOverdue:"காலாவதியானது", slaSoon:"விரைவில் காலாவதி", slaOkLbl:"தரத்திற்குள்", daysAgo:"{n} நாட்களுக்கு முன்",
+  aboutTitle:"CivicSaathi பற்றி", aboutWhat:"இது என்ன?",
+  aboutWhatP:"ஹைதராபாத் மக்களுக்கான பல்மொழி சிவிக் புகார் துணை. தெலுங்கு (முதன்மை), இந்தி, ஆங்கிலம், குஜராத்தி, தமிழ், ஒடியாவில் பேசுங்கள் அல்லது தட்டச்சு செய்யுங்கள் — AI வகைப்படுத்தி, இடத்தைக் கண்டறிந்து, அதிகாரபூர்வ மடலைத் தயார் செய்யும்.",
+  aboutHowTitle:"இது எப்படி வேலை செய்கிறது?",
+  aboutHow1:"1) மொழியைத் தேர்ந்தெடு → 2) பிரச்சினையைச் சொல் (குரல்/தட்டச்சு) → 3) இடத்தை உறுதி → 4) மடலை மதிப்பாய்வு செய்து சமர்ப்பி.",
+  aboutHow2:"ஒவ்வொரு புகாருக்கும் வெளிப்படையான முன்னுரிமை மதிப்பெண்; பொறுப்புத் துறைக்கு (GHMC / மெட்ரோ வாட்டர் / டிராஃபிக் போலீஸ்) அனுப்பப்படும்.",
+  aboutHow3:"டாஷ்போர்டில் வரைபடம், வடிகட்டிகள், நிலை மேலாண்மை, நேரலை உருவகப்படுத்துதல் உள்ளன.",
+  aboutStack:"தொழில்நுட்பம்", aboutStackP:"முன்மாதிரி: ஒற்றை-கோப்பு HTML/JS + Leaflet வரைபடங்கள் + CivicDB உள்ளூர் தரவு அடுக்கு (Supabase-பாணி async API). உற்பத்தி: React + Supabase + Leaflet. அனைத்தும் உலாவியிலேயே.",
+  aboutPrivacy:"தனியுரிமை", aboutPrivacyP:"தரவு உங்கள் உலாவியிலேயே இருக்கும்; எந்த சேவையகத்திற்கும் அனுப்பப்படாது. பெயர்/தொலைபேசி விருப்பம்.",
+  aboutTrust:"நம்பிக்கை", aboutTrustP:"இது முன்மாதிரி டெமோ — விதைத் தரவு விளக்கத்திற்கு, SLA மதிப்புகள் சுட்டிக்காட்டும். அதிகாரபூர்வ GHMC ஹெல்ப்லைன்: 040-21111111.",
+  resetDemo:"டெமோ மீட்டமை", exportData:"தரவு ஏற்றுமதி",
+  resetAsk:"டெமோ தரவை மீட்டமைக்கவா? உங்கள் புகார்களும் அழிக்கப்படும்.", exportDone:"JSON கோப்பு பதிவிறக்கமானது",
+  footerNote:"முதலில் தெலுங்கு · ஹைதராபாத் மக்களுக்காக · தரவு உங்கள் உலாவியிலேயே", footerProto:"முன்மாதிரி",
+  toastNewComplaint:"புதிய புகார்", toastResolved:"தீர்க்கப்பட்டது",
+  needDesc:"முதலில் பிரச்சினையை விளக்குங்கள்", needLoc:"இடத்தை உறுதி செய்யுங்கள்",
+  statusChanged:"நிலை புதுப்பிக்கப்பட்டது", errGeneric:"ஏதோ தவறு நடந்தது — மீண்டும் முயற்சிக்கவும்",
+  next:"தொடரவும் →", back:"← பின்செல்ல", closeBtn:"மூடு"
+},
+/* ---- ODIA ---- */
+or: {
+  tagline:"ଆପଣଙ୍କ ସହର, ଆପଣଙ୍କ ସ୍ୱର — ଅଭିଯୋଗ ଆପଣଙ୍କ ଭାଷାରେ",
+  language:"ଭାଷା", tabFile:"ଅଭିଯୋଗ ଦାଖଲ", tabDash:"ଡ୍ୟାସବୋର୍ଡ", tabTrack:"ଟ୍ରାକ",
+  about:"ଆପ ବିଷୟରେ", liveBadge:"ଲାଇଭ", liveSim:"ଲାଇଭ ମୋଡ୍",
+  stepLang:"1 · ଭାଷା", stepDescribe:"2 · ସମସ୍ୟା", stepLocation:"3 · ସ୍ଥାନ", stepReview:"4 · ସମୀକ୍ଷା", stepDone:"ଦାଖଲ",
+  stepLangTitle:"ଆପଣଙ୍କୁ ସହଜ ଲାଗୁଥିବା ଭାଷା ବାଛନ୍ତୁ",
+  stepLangNote:"ସମଗ୍ର ଆପ ଏହି ଭାଷାକୁ ବଦଳିଯିବ। ଅଭିଯୋଗ କହିପାରିବେ କିମ୍ବା ଲେଖିପାରିବେ।",
+  langPriority:"ପ୍ରାଥମିକତା", langSwitchNote:"ଉପର ଭାଷା ବାଛିକରି ଯେକୌଣସି ସମୟରେ ବଦଳାଇ ପାରିବେ।",
+  stepDescribeTitle:"ସମସ୍ୟା ଆପଣଙ୍କ ଶବ୍ଦରେ କୁହନ୍ତୁ",
+  describeHint:"ମାଇକ୍ ଦବାଇ କୁହନ୍ତୁ କିମ୍ବା ଟାଇପ୍ କରନ୍ତୁ — AI ଅଭିଯୋଗ ଚିହ୍ନଟ କରି ଅଧିକାରୀଙ୍କ ପତ୍ର ପ୍ରସ୍ତୁତ କରିବ।",
+  describePh:"ଯଥା: ଆମ ଗଳିରେ ବଡ଼ ଗାତ ଅଛି, ଦୁଇ ସପ୍ତାହ ହେଲା କେହି ଧ୍ୟାନ ଦେଉନାହାଁନ୍ତି...",
+  micStart:"🎙️ କୁହନ୍ତୁ", micStop:"⏹ ବନ୍ଦ", micListening:"ଶୁଣୁଛି...",
+  micUnsupported:"ଏହି ବ୍ରାଉଜରରେ ଭଏସ୍ ସହାୟତା ନାହିଁ — ଟାଇପ୍ କରନ୍ତୁ (Chrome/Edge ଅନୁମୋଦିତ)",
+  micDenied:"ମାଇକ୍ ଅନୁମତି ମିଳିଲା ନାହିଁ — ଟାଇପ୍ କରନ୍ତୁ",
+  examples:"ଉଦାହରଣ:", attachPhoto:"📷 ଫଟୋ ଯୋଡ଼ନ୍ତୁ (ଇଚ୍ଛାଧୀନ)", removePhoto:"✕ ହଟାନ୍ତୁ",
+  liveAnalysis:"AI ବିଶ୍ଳେଷଣ", aiDetected:"ଚିହ୍ନଟ:", aiCategory:"ଶ୍ରେଣୀ", aiConfidence:"ବିଶ୍ୱାସ", aiLocation:"ସ୍ଥାନ", aiLanguage:"ଭାଷା",
+  aiNone:"ଏପରି ସୂଚନା କମ୍ — ଜାରି ରଖନ୍ତୁ", aiLowConf:"ବିଶ୍ୱାସ କମ୍ — ସମୀକ୍ଷାରେ ଶ୍ରେଣୀ ବଦଳାଇ ପାରିବେ",
+  stepLocTitle:"ସମସ୍ୟା କେଉଁଠି?",
+  locDetected:"AI ସ୍ଥାନ ଚିହ୍ନଟ କଲା", locDetectedAs:"ବଛା ସ୍ଥାନ:",
+  locSearchPh:"ଅଞ୍ଚଳ ଖୋଜନ୍ତୁ (ଯଥା ଅମିରପେଟ)", useGps:"📍 ମୋ ଲୋକେସନ",
+  gpsLocating:"ଲୋକେସନ ନିଆଯାଉଛି...", gpsDone:"ଲୋକେସନ ମିଳିଲା", gpsFail:"ଲୋକେସନ ମିଳିଲା ନାହିଁ — ଖୋଜନ୍ତୁ",
+  gpsFar:"ଆପଣ ହାଇଦ୍ରାବାଦ ମେଟ୍ରୋ ବାହାରେ ଥିବା ଜଣାପଡୁଛି — ନିକଟତମ ଅଞ୍ଚଳ ଦେଖାଯାଉଛି",
+  pinHint:"ସଠିକ୍ ସ୍ଥାନ ଚିହ୍ନଟ ପାଇଁ ମାନଚିତ୍ର ଉପରେ ଟାପ୍ କରନ୍ତୁ",
+  locZone:"ଜୋନ", notFound:"ଅଞ୍ଚଳ ମିଳିଲା ନାହିଁ", enterLocManually:"କିମ୍ବା ତଳେ ତାଲିକାରୁ ଅଞ୍ଚଳ ବାଛନ୍ତୁ:",
+  locNoneWarn:"ଦୟାକରି ସ୍ଥାନ ନିଶ୍ଚିତ କରନ୍ତୁ (ଖୋଜନ୍ତୁ / GPS / ମାନଚିତ୍ର)",
+  stepReviewTitle:"ଅଧିକାରୀଙ୍କ ଅଭିଯୋଗ — ସମୀକ୍ଷା",
+  officialDraft:"ଅଧିକାରୀଙ୍କ ଅଭିଯୋଗ ପତ୍ର", showEnglish:"English ଦେଖାନ୍ତୁ", showOriginal:"ମୂଳ ଭାଷାରେ ଦେଖାନ୍ତୁ",
+  fCategory:"ଶ୍ରେଣୀ (ବଦଳାଇ ପାରିବେ)", fPriority:"ପ୍ରାଥମିକତା ସ୍କୋର", fReasons:"ସ୍କୋର କାରଣ",
+  fDept:"ବିଭାଗ", fSla:"ସେବା ମାନ", fDays:"ଦିନ",
+  fCitizen:"ଆପଣଙ୍କ ସୂଚନା (ଇଚ୍ଛାଧୀନ)", fName:"ନାମ", fNamePh:"ଆପଣଙ୍କ ନାମ", fPhone:"ଫୋନ୍", fPhonePh:"ଫୋନ୍ ନମ୍ବର",
+  submitComplaint:"✅ ଅଭିଯୋଗ ଦାଖଲ କରନ୍ତୁ",
+  letterTo:"ସେବାରେ, ସମ୍ବନ୍ଧିତ ଅଧିକାରୀଙ୍କ ପ୍ରତି,", letterSubject:"ବିଷୟ:",
+  letterOpen:"ତଳେ ଦିଆଯାଇଥିବା ସମସ୍ୟା ପ୍ରତି ଦୟାକରି ଧ୍ୟାନ ଦିଅନ୍ତୁ:",
+  letterReq:"ଶୀଘ୍ର ଆବଶ୍ୟକୀୟ ପଦକ୍ଷେପ ନେବାକୁ ଅନୁରୋଧ।",
+  letterThanks:"ଧନ୍ୟବାଦ,", letterConcerned:"ଜଣେ ସଚେତନ ନାଗରିକ", letterDate:"ତାରିଖ:", letterIdLbl:"ଅଭିଯୋଗ ଆଇଡି:",
+  successTitle:"ଅଭିଯୋଗ ଦାଖଲ ହେଲା!", successSub:"ଆପଣଙ୍କ ଅଭିଯୋଗ ପଞ୍ଜିକୃତ। ଏହି ଆଇଡିରୁ ଟ୍ରାକ୍ କରନ୍ତୁ।",
+  sYourId:"ଆପଣଙ୍କ ଅଭିଯୋଗ ଆଇଡି", sDept:"ବିଭାଗକୁ ପଠାଗଲା", sSla:"ସମାଧାନ ମାନ",
+  trackNow:"🔎 ଟ୍ରାକ୍ କରନ୍ତୁ", fileAnother:"➕ ଆଉ ଏକ ଅଭିଯୋଗ",
+  listenDraft:"🔊 ଶୁଣନ୍ତୁ", copyLetter:"📋 କପି", copiedToast:"ପତ୍ର କପି ହେଲା", downloadLetter:"⬇️ ଡାଉନଲୋଡ", printLetter:"🖨️ ପ୍ରିଣ୍ଟ",
+  dashTitle:"ହାଇଦ୍ରାବାଦ ଲାଇଭ ଡ୍ୟାସବୋର୍ଡ",
+  statTotal:"ମୋଟ ଅଭିଯୋଗ", statOpen:"ନୂଆ", statProgress:"ଚାଲିଛି", statResolved:"ସମାଧାନ",
+  statCritical:"ଗୁରୁତର ବାକି", statAvg:"ହାରାହାରି ସମାଧାନ (ଦିନ)", daysUnit:"ଦି", avgNa:"—",
+  byStatus:"ସ୍ଥିତି ଅନୁସାରେ", byCategory:"ଶ୍ରେଣୀ ଅନୁସାରେ", trend14:"14 ଦିନର ଧାରା", topLoc:"ମୁଖ୍ୟ ଅଞ୍ଚଳ",
+  allComplaints:"ସବୁ ଅଭିଯୋଗ", fCatAll:"ସବୁ ଶ୍ରେଣୀ", fStAll:"ସବୁ ସ୍ଥିତି", fSearchPh:"ଖୋଜନ୍ତୁ...",
+  fSortNew:"ନୂଆ ପ୍ରଥମେ", fSortPri:"ପ୍ରାଥମିକତା ପ୍ରଥମେ",
+  thId:"ଆଇଡି", thCat:"ଶ୍ରେଣୀ", thComplaint:"ଅଭିଯୋଗ", thLoc:"ଅଞ୍ଚଳ", thDept:"ବିଭାଗ", thPri:"ପ୍ରାଥମିକତା", thStatus:"ସ୍ଥିତି", thDate:"ତାରିଖ", thAction:"କାର୍ଯ୍ୟ", viewBtn:"ବିବରଣୀ",
+  mapFallback:"ଇଣ୍ଟରନେଟ୍ ନାହିଁ — ଚିତ୍ରଲେଖା ମାନଚିତ୍ର",
+  stNew:"ନୂଆ", stAck:"ଗ୍ରହଣ", stProgress:"ଚାଲିଛି", stResolved:"ସମାଧାନ",
+  prCritical:"ଗୁରୁତର", prHigh:"ଅଧିକ", prMedium:"ମଧ୍ୟମ", prLow:"କମ୍",
+  trackTitle:"ଆପଣଙ୍କ ଅଭିଯୋଗ ଟ୍ରାକ୍ କରନ୍ତୁ", trackSearchPh:"ଅଭିଯୋଗ ଆଇଡି ଦିଅନ୍ତୁ (ଯଥା HYD-2026-0001)", trackGo:"ଖୋଜନ୍ତୁ",
+  myTitle:"ଏହି ଡିଭାଇସ୍‌ରୁ ଦାଖଲ ହୋଇଥିବା ଅଭିଯୋଗ", myNone:"ଏପର୍ଯ୍ୟନ୍ତ କିଛି ନାହିଁ। “ଅଭିଯୋଗ ଦାଖଲ”ରୁ ଆରମ୍ଭ କରନ୍ତୁ।",
+  tlSubmitted:"ଦାଖଲ", tlAck:"ଗ୍ରହଣ", tlProgress:"କାମ", tlResolved:"ସମାଧାନ",
+  slaLeft:"{n} ଦିନ ବାକି", slaOverdue:"ସମୟ ସମାପ୍ତ", slaSoon:"ଶୀଘ୍ର ସମାପ୍ତ ହେବ", slaOkLbl:"ମାନ ଭିତରେ", daysAgo:"{n} ଦିନ ପୂର୍ବେ",
+  aboutTitle:"CivicSaathi ବିଷୟରେ", aboutWhat:"ଏହା କ’ଣ?",
+  aboutWhatP:"ହାଇଦ୍ରାବାଦ ଲୋକଙ୍କ ପାଇଁ ବହୁଭାଷୀ ସିଭିକ୍ ଅଭିଯୋଗ ସାଥୀ। ତେଲୁଗୁ (ମୁଖ୍ୟ), ହିନ୍ଦୀ, ଇଂରାଜୀ, ଗୁଜରାଟୀ, ତାମିଲ୍, ଓଡ଼ିଆରେ କୁହନ୍ତୁ ବା ଲେଖନ୍ତୁ — AI ଶ୍ରେଣୀ ଚିହ୍ନଟ କରି, ସ୍ଥାନ ଖୋଜି, ଅଧିକାରୀଙ୍କ ପତ୍ର ପ୍ରସ୍ତୁତ କରିବ।",
+  aboutHowTitle:"ଏହା କିପରି କାମ କରେ?",
+  aboutHow1:"1) ଭାଷା ବାଛ → 2) ସମସ୍ୟା କୁହ (କଣ୍ଠ/ଲେଖା) → 3) ସ୍ଥାନ ନିଶ୍ଚିତ → 4) ପତ୍ର ସମୀକ୍ଷା କରି ଦାଖଲ।",
+  aboutHow2:"ପ୍ରତ୍ୟେକ ଅଭିଯୋଗ ସ୍ୱଚ୍ଛ ପ୍ରାଥମିକତା ସ୍କୋର ପାଏ ଓ ଦାୟିତ୍ୱବାନ ବିଭାଗକୁ (GHMC / ମେଟ୍ରୋ ୱାଟର / ଟ୍ରାଫିକ୍ ପୋଲିସ୍) ଯାଏ।",
+  aboutHow3:"ଡ୍ୟାସବୋର୍ଡରେ ମାନଚିତ୍ର, ଫିଲ୍‌ଟର, ସ୍ଥିତି ପରିଚାଳନା ଓ ଲାଇଭ ସିମୁଲେସନ୍ ଅଛି।",
+  aboutStack:"ପ୍ରଯୁକ୍ତି", aboutStackP:"ପ୍ରୋଟୋଟାଇପ୍: ସିଙ୍ଗଲ୍-ଫାଇଲ୍ HTML/JS + Leaflet ମାନଚିତ୍ର + CivicDB ଲୋକାଲ୍ ଡାଟା ଲେୟାର (Supabase-ଶୈଳୀ async API)। ପ୍ରଡକ୍ସନ୍: React + Supabase + Leaflet। ସବୁ ବ୍ରାଉଜରରେ।",
+  aboutPrivacy:"ଗୋପନୀୟତା", aboutPrivacyP:"ଡାଟା ଆପଣଙ୍କ ବ୍ରାଉଜରରେ ରହିବ; କୌଣସି ସର୍ଭରକୁ ଯିବ ନାହିଁ। ନାମ/ଫୋନ୍ ଇଚ୍ଛାଧୀନ।",
+  aboutTrust:"ବିଶ୍ୱାସ", aboutTrustP:"ଏହା ପ୍ରୋଟୋଟାଇପ୍ ଡେମୋ — ସିଡ୍ ଡାଟା ଉଦାହରଣମୂଳକ, SLA ମୂଲ୍ୟ ସୂଚକ। ଅଧିକାରୀଙ୍କ GHMC ହେଲ୍ପଲାଇନ୍: 040-21111111।",
+  resetDemo:"ଡେମୋ ରିସେଟ୍", exportData:"ଡାଟା ଏକ୍ସପୋର୍ଟ",
+  resetAsk:"ଡେମୋ ଡାଟା ରିସେଟ୍ କରିବେ? ଆପଣଙ୍କ ଅଭିଯୋଗ ମଧ୍ୟ ହଟିଯିବ।", exportDone:"JSON ଫାଇଲ୍ ଡାଉନଲୋଡ ହେଲା",
+  footerNote:"ପ୍ରଥମେ ତେଲୁଗୁ · ହାଇଦ୍ରାବାଦ ଲୋକଙ୍କ ପାଇଁ · ଡାଟା ଆପଣଙ୍କ ବ୍ରାଉଜରରେ", footerProto:"ପ୍ରୋଟୋଟାଇପ୍",
+  toastNewComplaint:"ନୂଆ ଅଭିଯୋଗ", toastResolved:"ସମାଧାନ ହେଲା",
+  needDesc:"ପ୍ରଥମେ ସମସ୍ୟା ବର୍ଣ୍ଣନା କରନ୍ତୁ", needLoc:"ଦୟାକରି ସ୍ଥାନ ନିଶ୍ଚିତ କରନ୍ତୁ",
+  statusChanged:"ସ୍ଥିତି ବଦଳିଗଲା", errGeneric:"କିଛି ଭୁଲ୍ ହେଲା — ପୁଣି ଚେଷ୍ଟା କରନ୍ତୁ",
+  next:"ଆଗକୁ →", back:"← ପଛକୁ", closeBtn:"ବନ୍ଦ କରନ୍ତୁ"
+}
+});
+/* ---------------- Civic categories: names in 6 languages + keyword dictionaries ----------------
+   kw keys: te (Telugu), hi, en, gu, ta, or + tl (romanised Telugu / "Tenglish", matched when script is Latin) */
+const CATEGORIES = [
+  { id:"pothole", icon:"🛣️", color:"#ea580c", base:60, dept:"GHMC — Roads & Maintenance", sla:7,
+    names:{ te:"రోడ్డు గుంతాలు", hi:"सड़क गड्ढे", en:"Pothole / Road damage", gu:"સડક ખાડા", ta:"சாலை குழிகள்", or:"ରାସ୍ତା ଗାତ" },
+    kw:{
+      te:["గుంత","గుంతలు","గుంతల","రోడ్డు","రోడ్ల","రహదారి","పొట్ హోల్","పొట్‌హోల్","పగుళ్లు","రప్ప","బాట"],
+      hi:["गड्ढा","गड्ढे","सड़क","रोड","रास्ता","खाई","टूटी सड़क"],
+      en:["pothole","potholes","road","roads","asphalt","crater","craters","carriageway","speed breaker","road damage"],
+      gu:["ખાડો","ખાડા","રસ્તો","રસ્તા","રોડ","કાણું","ટૂટેલો રસ્તો"],
+      ta:["குழி","குழிகள்","சாலை","ரோடு","பாதை","உடைந்த சாலை"],
+      or:["ଗାତ","ଗର୍ତ୍ତ","ରାସ୍ତା","ରୋଡ","ପଥ","ଭାଙ୍ଗିଥିବା ରାସ୍ତା"],
+      tl:["gundu","guntalu","guntu","roadu","pothole","gaddha","sadak","rasta"] } },
+
+  { id:"garbage", icon:"🗑️", color:"#6b7280", base:45, dept:"GHMC — Sanitation", sla:3,
+    names:{ te:"చెత్త / పరిశుభ్రత", hi:"कचरा / सफ़ाई", en:"Garbage / Sanitation", gu:"કચરો / સફાઈ", ta:"குப்பை / சுத்தம்", or:"ଅଳିଆ / ସଫାଇ" },
+    kw:{
+      te:["చెత్త","మురికి","చెత్తకుప్ప","కుప్ప","వ్యర్థాలు","చెత్తబండి","డస్ట్ బిన్","దుర్వాసన","స్వచ్ఛత లేదు"],
+      hi:["कचरा","कूड़ा","कूड़ेदान","गंदगी","सफ़ाई","बदबू","कूड़ा उठाओ"],
+      en:["garbage","trash","waste","dumping","dumped","dustbin","bin","bins","litter","stink","stench","smell","sanitation","rubbish","not collected","not lifted"],
+      gu:["કચરો","કડવાણ","કૂડો","કૂડાદાન","ભગાડું","ગંદકી","દુર્ગંધ"],
+      ta:["குப்பை","அசுத்தம்","நாசம்","குப்பைத் தொட்டி","நாசகரமான"],
+      or:["ଅଳିଆ","ଆବର୍ଜନା","କାଦୁଆ","ଗନ୍ଧ","ଅପରିଷ୍କାର"],
+      tl:["chetta","kuppa","kuda","kooda","garbage","safai"] } },
+
+  { id:"water", icon:"💧", color:"#0284c7", base:55, dept:"HMWSSB — Metro Water Board", sla:2,
+    names:{ te:"నీటి లీక్ / సరఫరా", hi:"जल रिसाव / आपूर्ति", en:"Water leak / Supply", gu:"પાણી લીકેજ / પુરવઠો", ta:"நீர் கசிவு / விநியோகம்", or:"ପାଣି ଲିକ୍ / ଯୋଗାଣ" },
+    kw:{
+      te:["నీటి లీక్","లీకేజ్","నీళ్లు","నీరు","నీటి సరఫరా","పైపు","తాగునీరు","బోరు","కుళాయి","నల్లా"],
+      hi:["पानी","लीकेज","रिसाव","नल","पाइप","जलापूर्ति","पानी नहीं","पाइपलाइन"],
+      en:["water leak","leakage","water","pipe","pipeline","tap","water supply","drinking water","tanker","borewell","leaking"],
+      gu:["પાણી","લીકેજ","પાઇપ","નળ","પાણીની સમસ્યા","પાણી નથી"],
+      ta:["தண்ணீர்","நீர் கசிவு","லீக்கேஜ்","குழாய்","குடநீர்","தண்ணீர் இல்லை"],
+      or:["ପାଣି","ଲିକ୍","ପାଇପ","କୁଳା","ପାଣି ସମସ୍ୟା","ପାଣି ନାହିଁ"],
+      tl:["neellu","neeru","pani","leak","leakage","pipe"] } },
+
+  { id:"streetlight", icon:"💡", color:"#f59e0b", base:40, dept:"GHMC — Electrical", sla:5,
+    names:{ te:"వీధి దీపాలు", hi:"स्ट्रीट लाइट", en:"Streetlights", gu:"શેરી દીવા", ta:"தெரு விளக்குகள்", or:"ଷ୍ଟ୍ରିଟ୍ ଲାଇଟ୍" },
+    kw:{
+      te:["స్ట్రీట్ లైట్","వీధి దీపాలు","దీపం","లైట్ లేదు","చీకటి","బల్బ్","లైట్లు"],
+      hi:["स्ट्रीट लाइट","लाइट","बत्ती","अंधेरा","बल्ब","रोशनी नहीं"],
+      en:["streetlight","street light","streetlights","lamp post","light not","lights not","dark","darkness","bulb","street lights"],
+      gu:["શેરીનો દીવો","દીવો બંધ","લાઇટ બંધ","અંધારો","બલ્બ"],
+      ta:["தெரு விளக்கு","விளக்கு எரியவில்லை","இருள்","பல்பு","லைட்"],
+      or:["ଷ୍ଟ୍ରିଟ୍ ଲାଇଟ୍","ଲାଇଟ୍","ଦୀପ","ଅନ୍ଧାର","ବଲ୍ବ"],
+      tl:["light","lights ledu","batilu","batlu","street light","andhama"] } },
+
+  { id:"drainage", icon:"🚽", color:"#7c3aed", base:58, dept:"GHMC — Drainage / HMWSSB", sla:4,
+    names:{ te:"మురుగునీరు / కాలువలు", hi:"नाली / सीवर", en:"Drainage / Sewage", gu:"ગટર / નાળા", ta:"சாக்கடை", or:"ନାଳ / ଗଟର" },
+    kw:{
+      te:["మురుగునీరు","కాలువ","డ్రైనేజ్","సూడేజ్","నాలా","మురుగు","కక్కలు","వరద నీళ్లు"],
+      hi:["नाली","सीवर","गटर","नाला","गंदा पानी","जलजमाव","पानी भरना","नाली जाम"],
+      en:["drain","drainage","sewage","sewer","gutter","clogged","overflow","overflowing","manhole","drain water","stagnant"],
+      gu:["ગટર","નાળ","નાળો","ગંદું પાણી","સીવર","ગટર બંધ"],
+      ta:["சாக்கடை","வாய்க்கால்","கழிவுநீர்","அடைப்பு","நிரம்பி","தேங்கிய"],
+      or:["ନାଳ","ପାଳ","ଗଟର","ନାଳ ବନ୍ଦ","ଅପରିଷ୍କାର ପାଣି"],
+      tl:["nala","naala","moorugu neellu","drainage","gutter","sewage"] } },
+
+  { id:"stray", icon:"🐕", color:"#db2777", base:38, dept:"GHMC — Veterinary", sla:10,
+    names:{ te:"వీధి జంతువులు", hi:"आवारा पशु", en:"Stray animals", gu:"છૂટતા પશુઓ", ta:"தெரு விலங்குகள்", or:"ଅଚଳ ଜନ୍ତୁ" },
+    kw:{
+      te:["కుక్కలు","వీధి కుక్కలు","ఆవులు","జంతువులు","కోతులు","పందులు","కుక్క కాటు","కాటు"],
+      hi:["कुत्ते","आवारा कुत्ते","पशु","गाय","सूअर","बंदर","काटना"],
+      en:["stray dogs","dogs","dog","cattle","cows","monkeys","pigs","animals","bite","bitten","attacked"],
+      gu:["કૂતરા","છૂટતા પશુ","ગાય","વાંદરા","સુવર"],
+      ta:["நாய்","நாய்கள்","தெரு நாய்","மாடுகள்","குரங்கு","கடித்தது"],
+      or:["କୁକୁର","କୁକୁରମାନେ","ଗାଈ","ବାନର","ଜନ୍ତୁ","କାମୁଡିଲା"],
+      tl:["kukkalu","kukka","aavulu","kothulu","dogs","dog bite"] } },
+
+  { id:"traffic", icon:"🚦", color:"#dc2626", base:42, dept:"Hyderabad Traffic Police", sla:7,
+    names:{ te:"ట్రాఫిక్ / పార్కింగ్", hi:"यातायात / पार्किंग", en:"Traffic / Parking", gu:"ટ્રાફિક / પાર્કિંગ", ta:"போக்குவரத்து / பார்க்கிங்", or:"ଟ୍ରାଫିକ୍ / ପାର୍କିଂ" },
+    kw:{
+      te:["ట్రాఫిక్","రద్దీ","జామ్","వాహనాలు","పార్కింగ్","సిగ్నల్","ఆటోలు","రివర్స్"],
+      hi:["ट्रैफ़िक","जाम","भीड़","गाड़ियाँ","पार्किंग","सिग्नल","हॉर्न"],
+      en:["traffic","jam","congestion","parking","signal","vehicles","wrong side","autos","congested"],
+      gu:["ટ્રાફિક","જામ","ભીડ","પાર્કિંગ","સિગ્નલ","વાહનો"],
+      ta:["போக்குவரத்து","நெரிசல்","ஜாம்","பார்க்கிங்","சிக்னல்","வாகனங்கள்"],
+      or:["ଟ୍ରାଫିକ୍","ଜାମ୍","ଭିଡ଼","ପାର୍କିଂ","ସିଗ୍ନାଲ"],
+      tl:["traffic","jam","raddi","parking","signal"] } },
+
+  { id:"encroachment", icon:"🚧", color:"#0d9488", base:36, dept:"GHMC — Town Planning", sla:15,
+    names:{ te:"అనధికార ఆక్రమణ", hi:"अतिक्रमण", en:"Encroachment", gu:"અતિક્રમણ", ta:"ஆக்கிரமிப்பு", or:"ଅତିକ୍ରମଣ" },
+    kw:{
+      te:["ఆక్రమణ","ఫుట్ పాత్ ఆక్రమణ","అక్రమ నిర్మాణం","ఫుట్ పాత్","ఆక్రమించారు"],
+      hi:["अतिक्रमण","फुटपाथ","अवैध निर्माण","दुकानें","कब्ज़ा"],
+      en:["encroachment","footpath","illegal construction","occupied","vendors","hawkers","squatting"],
+      gu:["અતિક્રમણ","ફૂટપાથ","ગેરકાયદે બાંધકામ","દુકાનો"],
+      ta:["ஆக்கிரமிப்பு","நடைபாதை","தவறான கட்டுமானம்"],
+      or:["ଅତିକ୍ରମଣ","ଫୁଟପାଥ","ଅବୈଧ ନିର୍ମାଣ"],
+      tl:["aakramana","footpath","encroachment"] } },
+
+  { id:"tree", icon:"🌳", color:"#16a34a", base:50, dept:"GHMC — Urban Biodiversity", sla:3,
+    names:{ te:"చెట్లు / పార్కులు", hi:"पेड़ / पार्क", en:"Trees / Parks", gu:"વૃક્ષ / પાર્ક", ta:"மரங்கள் / பூங்கா", or:"ଗଛ / ପାର୍କ" },
+    kw:{
+      te:["చెట్టు కూలింది","చెట్లు","కొమ్మ","వేర్లు","పార్క్","చెట్టు"],
+      hi:["पेड़ गिरा","पेड़","डाली","पार्क","जड़ें"],
+      en:["tree fall","fallen tree","tree","trees","branch","uprooted","park","branches","tree fell"],
+      gu:["વૃક્ષ","ડાળ","પાર્ક","ઝાડ","વૃક્ષ પડ્યું"],
+      ta:["மரம் விழுந்தது","மரம்","கிளை","பூங்கா","வேர்"],
+      or:["ଗଛ ପଡିଲା","ଗଛ","ଡାଳ","ପାର୍କ","ମୂଳ"],
+      tl:["chettu","chettu koolindi","park","tree"] } },
+
+  { id:"other", icon:"📌", color:"#475569", base:20, dept:"GHMC — General", sla:10,
+    names:{ te:"ఇతర", hi:"अन्य", en:"Other", gu:"અન્ય", ta:"மற்றவை", or:"ଅନ୍ୟ" },
+    kw:{ te:[], hi:[], en:[], gu:[], ta:[], or:[], tl:[] } }
+];
+const CAT_BY = {}; CATEGORIES.forEach(c => CAT_BY[c.id] = c);
+
+/* Statuses (workflow order) + priority tiers */
+const STATUSES = [
+  { id:"new",      key:"stNew",      cls:"st-row-new",      color:"#0284c7" },
+  { id:"ack",      key:"stAck",      cls:"st-row-ack",      color:"#7c3aed" },
+  { id:"progress", key:"stProgress", cls:"st-row-progress", color:"#f59e0b" },
+  { id:"resolved", key:"stResolved", cls:"st-row-resolved", color:"#16a34a" },
+];
+const ST_BY = {}; STATUSES.forEach(s => ST_BY[s.id] = s);
+const PRIORITIES = [
+  { id:"critical", key:"prCritical", min:75, color:"#dc2626" },
+  { id:"high",     key:"prHigh",     min:60, color:"#ea580c" },
+  { id:"medium",   key:"prMedium",   min:40, color:"#d97706" },
+  { id:"low",      key:"prLow",      min:0,  color:"#16a34a" },
+];
+
+/* Severity / urgency keywords (+8 each, cap 24), vulnerable-context (+10), duration (+10) */
+const SEVERITY_KW = {
+  te:["ప్రమాదం","ప్రమాదకరం","ప్రాణాంతకం","గాయపడ్డారు","పడిపోయారు","పడి పోయింది","మృతి","తీవ్రంగా","త్వరగా"],
+  hi:["हादसा","खतरनाक","घायल","गिरना","गिर गया","मौत","तुरंत","गंभीर","जान का खतरा"],
+  en:["accident","danger","dangerous","injured","fell","death","urgent","emergency","severe","unsafe","crashed"],
+  gu:["અકસ્માત","ભયાનક","ઇજા","પડી ગયો","મૃત્યુ","તાત્કાલિક","ગંભીર"],
+  ta:["விபத்து","ஆபத்து","காயம்","விழுந்தது","உயிரிழப்பு","உடனடி","அபாயகரமான"],
+  or:["ଦୁର୍ଘଟଣା","ବିପଦ","ଆହତ","ପଡିଗଲା","ମୃତ୍ୟୁ","ତୁରନ୍ତ","ଗୁରୁତର"],
+  tl:["pramadam","pramadakaram","accident","danger","injured","urgent"] };
+const VULNERABLE_KW = {
+  te:["పాఠశాల","ఆసుపత్రి","పసిపాప","పిల్లలు","ముసలి వాళ్ళు","బస్సు స్టాండ్"],
+  hi:["स्कूल","अस्पताल","बच्चों","बुज़ुर्ग","बस स्टॉप"],
+  en:["school","hospital","children","kids","elderly","bus stop","college","child"],
+  gu:["શાળા","હોસ્પિટલ","બાળકો","વૃદ્ધો","બસ સ્ટોપ"],
+  ta:["பாடசாலை","மருத்துவமனை","குழந்தைகள்","பேருந்து நிலையம்","முதியோர்"],
+  or:["ସ୍କୁଲ","ଡାକ୍ତରଖାନା","ପିଲାମାନେ","ବସ୍ ଷ୍ଟାଣ୍ଡ"],
+  tl:["school","hospital","pillalu","bussu stand"] };
+const DURATION_KW = {
+  te:["వారాల","రోజుల","నెలల","పట్టించుకోవడం లేదు","ఎవరూ రాలేదు"],
+  hi:["हफ्तों","हफ़्ते","दिनों","महीनों","ध्यान नहीं","कोई नहीं आया"],
+  en:["weeks","week","month","months","days","no one","nobody","still not","not fixed"],
+  gu:["અઠવાડિયા","મહિના","દિવસો","કોઈ ધ્યાન નથી"],
+  ta:["வாரங்கள்","வாரம்","மாதம்","மாதங்கள்","நாட்கள்","யாரும் சரிசெய்யவில்லை"],
+  or:["ସପ୍ତାହ","ମାସ","ଦିନ","କେହି ଧ୍ୟାନ ଦେଉନାହାଁନ୍ତି"],
+  tl:["varamuluga","rojulu","rojuluga","nelalu","hafton","mahino","weeks","months"] };
+
+/* Example complaint phrases (chips) per language — show how it works in one tap */
+const EXAMPLES = {
+  te:["మా వీధిలో పెద్ద గుంత ఉంది, రెండు వారాలుగా ఎవరూ పట్టించుకోవడం లేదు",
+      "చెత్త బండి వారం రోజులుగా రావడం లేదు, దుర్వాసన తట్టుకోలేక పోతోంది",
+      "వీధి దీపాలు పని చేయట్లేదు, రాత్రులు పూర్తి చీకటి"],
+  hi:["सड़क पर बहुत बड़े गड्ढे हैं, रात में एक्सीडेंट होने का खतरा है",
+      "हफ्तों से कचरा नहीं उठा, बदबू फैल रही है",
+      "नाली जाम है, गंदा पानी जमा हो गया है"],
+  en:["Huge pothole near Ameerpet metro station, two bikers fell last week",
+      "Garbage not collected in our lane for 10 days, terrible smell",
+      "Water pipeline leaking near Jubilee Hills since 3 days"],
+  gu:["રસ્તા પર મોટા ખાડા છે, વાહનો માટે ભયાનક છે",
+      "અઠવાડિયાથી કચરો નથી ઉઠતો, દુર્ગંધ ફેલાય છે",
+      "શેરીનો દીવો બંધ છે, રાત્રે અંધારું થાય છે"],
+  ta:["சாலையில் பெரிய குழி உள்ளது, இரவில் ஆபத்து",
+      "ஒரு வாரமாக குப்பை அகற்றப்படவில்லை, நாசம் வீசுகிறது",
+      "தெரு விளக்கு எரியவில்லை, இருளாக உள்ளது"],
+  or:["ରାସ୍ତାରେ ବଡ଼ ଗାତ ଅଛି, ବିପଦ ହେଉଛି",
+      "ସପ୍ତାହରୁ ଅଳିଆ ଉଠୁନାହିଁ, ଗନ୍ଧ ହେଉଛି",
+      "ଲାଇଟ୍ ଜଳୁନାହିଁ, ଅନ୍ଧାର ହେଉଛି"]
+};
+/* ---------------- Hyderabad locality gazetteer (approx. coordinates; zone is indicative) ---------------- */
+const LOCALITIES = [
+  { id:"charminar",  en:"Charminar / Old City",  te:"చార్మినార్ / పాత నగరం", aliases:["old city","పాత నగరం","pura shehar"], lat:17.3616, lng:78.4747, zone:"South" },
+  { id:"secunderabad", en:"Secunderabad",        te:"సికింద్రాబాద్",        aliases:["sikandrabad"], lat:17.4399, lng:78.4983, zone:"North" },
+  { id:"ameerpet",   en:"Ameerpet",              te:"అమీర్పేట",             aliases:[], lat:17.4374, lng:78.4487, zone:"Central" },
+  { id:"begumpet",   en:"Begumpet",              te:"బేగంపేట",              aliases:[], lat:17.4448, lng:78.4663, zone:"Central" },
+  { id:"banjarahills", en:"Banjara Hills",       te:"బంజారా హిల్స్",         aliases:["banjara"], lat:17.4126, lng:78.4382, zone:"West" },
+  { id:"jubileehills", en:"Jubilee Hills",       te:"జూబ్లీ హిల్స్",          aliases:[], lat:17.4224, lng:78.4078, zone:"West" },
+  { id:"madhapur",   en:"Madhapur",              te:"మాధాపురం",             aliases:[], lat:17.4483, lng:78.3915, zone:"West" },
+  { id:"hitechcity", en:"Hitec City",            te:"హైటెక్ సిటీ",          aliases:["cyber towers","hitex"], lat:17.4435, lng:78.3772, zone:"West" },
+  { id:"gachibowli", en:"Gachibowli",            te:"గచ్చిబౌలి",            aliases:["financial district"], lat:17.4401, lng:78.3489, zone:"West" },
+  { id:"kondapur",   en:"Kondapur",              te:"కొండాపూర్",            aliases:[], lat:17.4615, lng:78.3639, zone:"West" },
+  { id:"kukatpally", en:"Kukatpally",            te:"కుకట్‌పల్లి",           aliases:["kukatpally"], lat:17.4849, lng:78.4138, zone:"North" },
+  { id:"kphb",       en:"KPHB Colony",           te:"కెపిహెచ్‌బి కాలనీ",     aliases:["kphb","k.p.h.b","కెపిహెచ్‌బి"], lat:17.4534, lng:78.4274, zone:"North" },
+  { id:"miyapur",    en:"Miyapur",               te:"మియాపూర్",             aliases:[], lat:17.4967, lng:78.3578, zone:"West" },
+  { id:"lbnagar",    en:"LB Nagar",              te:"ఎల్బీ నగర్",           aliases:["l.b. nagar"], lat:17.3457, lng:78.5522, zone:"East" },
+  { id:"dilsukhnagar", en:"Dilsukhnagar",        te:"దిల్‌సుఖ్‌నగర్",         aliases:["dilsuknagar"], lat:17.3688, lng:78.5247, zone:"East" },
+  { id:"malakpet",   en:"Malakpet",              te:"మలక్‌పేట",             aliases:[], lat:17.3742, lng:78.5028, zone:"East" },
+  { id:"uppal",      en:"Uppal",                 te:"ఉప్పల్",                aliases:[], lat:17.4009, lng:78.5583, zone:"East" },
+  { id:"tarnaka",    en:"Tarnaka",               te:"తార్నాక",              aliases:[], lat:17.4272, lng:78.5289, zone:"East" },
+  { id:"habsiguda",  en:"Habsiguda",             te:"హబ్సిగూడ",            aliases:[], lat:17.4045, lng:78.5424, zone:"East" },
+  { id:"nacharam",   en:"Nacharam",              te:"నచారం",                aliases:[], lat:17.4239, lng:78.5400, zone:"East" },
+  { id:"malkajgiri", en:"Malkajgiri",             te:"మల్కాజ్‌గిరి",          aliases:[], lat:17.4600, lng:78.5350, zone:"North" },
+  { id:"alwal",      en:"Alwal",                 te:"అల్వాల్",              aliases:[], lat:17.5033, lng:78.5107, zone:"North" },
+  { id:"sainikpuri", en:"Sainikpuri",            te:"సైనిక్‌పురి",           aliases:[], lat:17.4980, lng:78.5500, zone:"North" },
+  { id:"mehdipatnam", en:"Mehdipatnam",          te:"మెహిదీపట్నం",           aliases:[], lat:17.3949, lng:78.4381, zone:"South" },
+  { id:"attapur",    en:"Attapur",               te:"అట్టాపూర్",            aliases:[], lat:17.3580, lng:78.4150, zone:"South" },
+  { id:"rajendranagar", en:"Rajendranagar",      te:"రాజేంద్రనగర్",          aliases:["rajendra nagar"], lat:17.3700, lng:78.4050, zone:"South" },
+  { id:"shamshabad", en:"Shamshabad",            te:"షంషాబాద్",             aliases:[], lat:17.2403, lng:78.4294, zone:"South" },
+  { id:"nagole",     en:"Nagole",                te:"నాగోల్",               aliases:[], lat:17.3957, lng:78.5497, zone:"East" },
+  { id:"hayathnagar", en:"Hayathnagar",          te:"హయాత్‌నగర్",           aliases:[], lat:17.3583, lng:78.5994, zone:"East" },
+  { id:"saroornagar", en:"Saroornagar",          te:"సరూర్‌నగర్",           aliases:["saroornagar lake"], lat:17.3683, lng:78.5322, zone:"East" },
+  { id:"kapra",      en:"Kapra",                 te:"కాప్రా",               aliases:[], lat:17.4490, lng:78.5700, zone:"East" },
+  { id:"balanagar",  en:"Balanagar",             te:"బాలానగర్",             aliases:[], lat:17.4758, lng:78.4535, zone:"North" },
+  { id:"musheerabad", en:"Musheerabad",          te:"మూసెరాబాద్",            aliases:[], lat:17.4069, lng:78.4975, zone:"Central" },
+  { id:"chikkadpally", en:"Chikkadpally",        te:"చిక్కడ్‌పల్లి",          aliases:[], lat:17.4122, lng:78.4958, zone:"Central" },
+  { id:"narayanguda", en:"Narayanguda",          te:"నారాయణగూడ",           aliases:[], lat:17.4119, lng:78.5120, zone:"Central" },
+  { id:"himayatnagar", en:"Himayatnagar",       te:"హిమాయత్‌నగర్",          aliases:[], lat:17.4069, lng:78.4980, zone:"Central" },
+  { id:"amberpet",   en:"Amberpet",              te:"అంబర్‌పేట",            aliases:[], lat:17.4050, lng:78.5180, zone:"Central" },
+  { id:"ramanthapur", en:"Ramanthapur",          te:"రామంతాపూర్",            aliases:[], lat:17.4180, lng:78.5520, zone:"East" },
+  { id:"gandipet",   en:"Gandipet",              te:"గండిపేట",              aliases:["osman sagar"], lat:17.3970, lng:78.3182, zone:"West" },
+  { id:"patancheru", en:"Patancheru",            te:"పటాన్‌చెరు",           aliases:[], lat:17.5233, lng:78.2686, zone:"West" },
+  { id:"lingampally", en:"Lingampally",          te:"లింగంపల్లి",            aliases:["lingampur"], lat:17.4933, lng:78.3178, zone:"West" },
+  { id:"chandanagar", en:"Chandanagar",          te:"చందానగర్",             aliases:["chanda nagar"], lat:17.4949, lng:78.3322, zone:"West" },
+  { id:"nizampet",   en:"Nizampet",              te:"నిజాంపేట",            aliases:[], lat:17.4900, lng:78.3900, zone:"North" },
+  { id:"jeedimetla", en:"Jeedimetla",            te:"జీడిమెట్ల",             aliases:[], lat:17.5050, lng:78.4270, zone:"North" },
+  { id:"quthbullapur", en:"Quthbullapur",        te:"కుతుబుల్లాపూర్",         aliases:["kukatpally quthbullapur"], lat:17.4560, lng:78.4380, zone:"North" },
+  { id:"tolichowki", en:"Tolichowki",            te:"తోలిచౌకి",             aliases:[], lat:17.3956, lng:78.4095, zone:"West" },
+  { id:"manikonda",  en:"Manikonda",             te:"మణికొండ",              aliases:[], lat:17.4022, lng:78.3828, zone:"West" },
+  { id:"narsingi",   en:"Narsingi",              te:"నర్సింగి",             aliases:[], lat:17.3930, lng:78.3600, zone:"West" },
+  { id:"punjagutta", en:"Punjagutta",            te:"పంజాగుట్ట",            aliases:[], lat:17.4259, lng:78.4512, zone:"Central" },
+  { id:"somajiguda", en:"Somajiguda",            te:"సోమాజిగూడ",           aliases:[], lat:17.4220, lng:78.4570, zone:"Central" },
+  { id:"khairatabad", en:"Khairatabad",          te:"ఖైరతాబాద్",            aliases:[], lat:17.4133, lng:78.4674, zone:"Central" },
+  { id:"nampally",   en:"Nampally",              te:"నాంపల్లి",              aliases:[], lat:17.3830, lng:78.4740, zone:"Central" },
+  { id:"koti",       en:"Koti",                  te:"కోటి",                 aliases:[], lat:17.3878, lng:78.4859, zone:"Central" },
+  { id:"afzalgunj",  en:"Afzalgunj",              te:"అఫజల్‌గంజ్",           aliases:[], lat:17.3735, lng:78.4890, zone:"South" },
+  { id:"dabeerpura", en:"Dabeerpura",            te:"దాబీర్‌పురా",           aliases:[], lat:17.3694, lng:78.4930, zone:"South" },
+  { id:"falaknuma",  en:"Falaknuma",              te:"ఫలక్‌నుమా",            aliases:[], lat:17.3390, lng:78.4750, zone:"South" },
+  { id:"chandrayangutta", en:"Chandrayangutta",  te:"చాంద్రాయణిగుట్ట",        aliases:[], lat:17.3520, lng:78.4900, zone:"South" },
+  { id:"yakutpura",  en:"Yakutpura",             te:"యాకుత్‌పురా",           aliases:[], lat:17.3560, lng:78.4830, zone:"South" },
+  { id:"saidabad",   en:"Saidabad",              te:"సయ్యదాబాద్", aliases:[], lat:17.3660, lng:78.5010, zone:"South" },
+  { id:"bowenpally", en:"Bowenpally",            te:"బోయిన్‌పల్లి",           aliases:[], lat:17.4570, lng:78.4890, zone:"North" },
+  { id:"paradise",   en:"Paradise Circle",       te:"పారడైస్ సర్కిల్",        aliases:["paradise"], lat:17.4448, lng:78.5012, zone:"North" },
+  { id:"golkonda",   en:"Golkonda",              te:"గోల్కొండ",             aliases:["golconda"], lat:17.3830, lng:78.4010, zone:"West" },
+  { id:"kompally",   en:"Kompally",              te:"కొంపల్లి",             aliases:[], lat:17.5399, lng:78.4869, zone:"North" },
+  { id:"keesara",    en:"Keesara",               te:"కీసర",                aliases:[], lat:17.4866, lng:78.6200, zone:"East" },
+  { id:"shamirpet",  en:"Shamirpet",             te:"షామీర్‌పేట",            aliases:[], lat:17.5975, lng:78.5628, zone:"North" },
+  { id:"boduppal",   en:"Boduppal",              te:"బోడుప్పల్",            aliases:[], lat:17.4120, lng:78.5800, zone:"East" },
+  { id:"erragadda",  en:"Erragadda",             te:"ఎర్రగడ్డ",             aliases:[], lat:17.4670, lng:78.4400, zone:"North" },
+  { id:"srnagar",    en:"S R Nagar",             te:"ఎస్ఆర్ నగర్",          aliases:["sanjeeva reddy nagar"], lat:17.4433, lng:78.4456, zone:"Central" },
+  { id:"yousufguda", en:"Yousufguda",            te:"యూసుఫ్‌గూడ",            aliases:[], lat:17.4380, lng:78.4460, zone:"Central" },
+  { id:"sanathnagar", en:"Sanathnagar",          te:"సానత్‌నగర్",            aliases:[], lat:17.4720, lng:78.4520, zone:"North" },
+  { id:"trimulgherry", en:"Trimulgherry",        te:"త్రిముల్‌ఘెర్రి",        aliases:["trimulghery"], lat:17.4670, lng:78.5020, zone:"North" },
+  { id:"sitaphalmandi", en:"Sitaphalmandi",      te:"సీతాఫల్‌మండి",         aliases:["sitafalmandi"], lat:17.4640, lng:78.5180, zone:"North" },
+];
+const LOC_BY = {}; LOCALITIES.forEach(l => LOC_BY[l.id] = l);
+
+/* ---------------- Seed complaints (realistic demo data across Hyderabad) ---------------- */
+const SEEDS = [
+  { text:"కుకట్‌పల్లి KPHB ఫేజ్ 3లో ప్రధాన రోడ్డుపై పెద్ద గుంతలు ఉన్నాయి. రాత్రిపూట బైక్ రైడర్లకు ప్రమాదం జరుగుతోంది, రెండు వారాలుగా ఎవరూ పట్టించుకోవడం లేదు.", lang:"te", loc:"kphb", days:6, status:"progress", name:"రవి" },
+  { text:"అమీర్పేట్ మీన్ రోడ్డు వద్ద చెత్త కుప్పలుగా పేరుకుపోయింది. దుర్వాసన తట్టుకోలేక పోతోంది, చెత్త బండి వారం రోజులుగా రావడం లేదు.", lang:"te", loc:"ameerpet", days:2, status:"new", name:"లక్ష్మి" },
+  { text:"బంజారా హిల్స్ రోడ్ నంబర్ 12లో నీటి పైపు పగిలి మూడు రోజులుగా నీరు కారుతోంది. ఫిర్యాదు చేసినా ఎవరూ రాలేదు.", lang:"te", loc:"banjarahills", days:3, status:"ack", name:"సుధ" },
+  { text:"చార్మినార్ సమీపంలో వీధి దీపాలు పని చేయడం లేదు, రాత్రులు పూర్తి చీకటి. దొంగతనాలు జరుగుతున్నాయి.", lang:"te", loc:"charminar", days:9, status:"progress", name:"ఫాతిమా" },
+  { text:"మాధాపురంలో డ్రైనేజ్ నాలా నిండి మురుగునీరు రోడ్డు మీదకు వస్తోంది. పాఠశాల పక్కనే ఉండటంతో పిల్లలకు ప్రమాదం.", lang:"te", loc:"madhapur", days:1, status:"new", name:"ప్రసాద్" },
+  { text:"మెహిదీపట్నం బస్టాండ్ దగ్గర వీధి కుక్కల గుంపు పెరిగింది. పిల్లలను వెంటాడి కొట్టింది.", lang:"te", loc:"mehdipatnam", days:5, status:"ack", name:"అనిత" },
+  { text:"గచ్చిబౌలిలో పని చేసే వాళ్ళ కోసం చాలా రోజులుగా పబ్లిక్ టాయిలెట్ పని చేయట్లేదు, ఇబ్బంది ఎక్కువగా ఉంది.", lang:"te", loc:"gachibowli", days:12, status:"progress", name:"మహేష్" },
+  { text:"కొండాపూర్‌లో ఫుట్ పాత్ పై దుకాణాలు ఆక్రమించాయి. పాదచారులు రోడ్డు మీదే నడవాల్సి వస్తోంది, ప్రమాదం జరుగుతుంది.", lang:"te", loc:"kondapur", days:15, status:"ack", name:"కిరణ్" },
+  { text:"దిల్‌సుఖ్‌నగర్‌లో తుఫానులో చెట్టు కూలిపోయి విద్యుత్ తీగలపై పడి ఉంది — తీవ్ర ప్రమాదం!", lang:"te", loc:"dilsukhnagar", days:0, status:"new", name:"శ్రీను" },
+  { text:"ఎల్బీ నగర్‌లో మూడు రోజులుగా నీటి సరఫరా లేదు, ట్యాంకర్లు కూడా రావడం లేదు.", lang:"te", loc:"lbnagar", days:4, status:"ack", name:"రాజు" },
+  { text:"ఉప్పల్‌లో మురుగు కాలువ పూర్తిగా మూసుకుపోయింది, వర్షం వస్తే నీళ్ళు ఇళ్ళలోకి వస్తాయి.", lang:"te", loc:"uppal", days:8, status:"progress", name:"నరేష్" },
+  { text:"మియాపూర్ హైదరాబాద్ రోడ్డులో ట్రాఫిక్ జామ్ రోజూ గంటలు గంటలుగా ఉంటోంది, ఆఫీస్ కి లేట్ అవుతోంది.", lang:"te", loc:"miyapur", days:10, status:"resolved", name:"విజయ్" },
+  { text:"तारनाका मेन हाईवे पर बहुत बड़े गड्ढे हैं। रात में एक्सीडेंट होने का खतरा है, स्कूल बस भी उसी रास्ते से जाती है।", lang:"hi", loc:"tarnaka", days:3, status:"progress", name:"इमरान" },
+  { text:"मलकजगिरी में सप्ताह भर से पानी का लीकेज है, गली में गंदा पानी जमा हो गया है।", lang:"hi", loc:"malkajgiri", days:7, status:"ack", name:"अब्दुल" },
+  { text:"सिकंदराबाद स्टेशन के पास सब्ज़ी मंडी में कूड़ा उठाया नहीं जा रहा, बहुत बदबू आ रही है।", lang:"hi", loc:"secunderabad", days:2, status:"new", name:"रेहान" },
+  { text:"बेगमपेट फ्लाईओवर के नीचे आवारा पशुओं की समस्या बढ़ गई है, रात में डर लगता है।", lang:"hi", loc:"begumpet", days:11, status:"resolved", name:"सलमा" },
+  { text:"अलवाल में स्ट्रीट लाइट जल नहीं रही, पूरा इलाका अंधेरा रहता है।", lang:"hi", loc:"alwal", days:6, status:"progress", name:"मोहन" },
+  { text:"Huge pothole near Ameerpet metro station, right on the main road. Two bikers fell last week. Please fix urgently.", lang:"en", loc:"ameerpet", days:1, status:"progress", name:"Arjun" },
+  { text:"Garbage has not been collected in our lane in Kondapur for the past 10 days. Dogs are tearing open the bins.", lang:"en", loc:"kondapur", days:3, status:"ack", name:"Divya" },
+  { text:"Water pipeline leaking continuously near Jubilee Hills checkpoint, wasting thousands of litres every day.", lang:"en", loc:"jubileehills", days:5, status:"ack", name:"Rakesh" },
+  { text:"Streetlights not working on the entire Gachibowli to Nallagandla stretch. Unsafe for women returning from night shift.", lang:"en", loc:"gachibowli", days:4, status:"progress", name:"Sneha" },
+  { text:"Traffic signal dead at Punjagutta junction causing massive jams during office hours.", lang:"en", loc:"punjagutta", days:9, status:"resolved", name:"Karthik" },
+  { text:"Sewage overflow near Saroornagar lake, unbearable smell and mosquito menace for two weeks.", lang:"en", loc:"saroornagar", days:13, status:"ack", name:"Praveen" },
+  { text:"Uprooted tree blocking the road near Manikonda after last night's storm, school vans stuck.", lang:"en", loc:"manikonda", days:0, status:"new", name:"Chaitra" },
+  { text:"સિકંદરાબાદના સીતાફલમંડી વિસ્તારમાં રસ્તા પર મોટા ખાડા છે, વાહનોને ખતરો છે.", lang:"gu", loc:"sitaphalmandi", days:7, status:"ack", name:"હિરેન" },
+  { text:"બેગમપેટ પાસે કચરાનો ઢગો જમા થયો છે, દુર્ગંધ ફેલાય છે.", lang:"gu", loc:"begumpet", days:2, status:"new", name:"મીરા" },
+  { text:"தர்ணாகாவில் பெரிய குழி உள்ளது, இரவில் வாகன ஓட்டுநர்களுக்கு ஆபத்து.", lang:"ta", loc:"tarnaka", days:12, status:"resolved", name:"செல்வம்" },
+  { text:"சிக்கந்தராபாத்தில் தெரு விளக்குகள் எரியவில்லை, பகுதி இருளாக உள்ளது.", lang:"ta", loc:"secunderabad", days:8, status:"progress", name:"லதா" },
+  { text:"ଉପ୍ପଲ୍‌ରେ ରାସ୍ତାରେ ବଡ଼ ଗାତ ଅଛି, ଦୁଇ ସପ୍ତାହ ହେଲା କେହି ଧ୍ୟାନ ଦେଉନାହାଁନ୍ତି।", lang:"or", loc:"uppal", days:14, status:"ack", name:"ବିକାଶ" },
+  { text:"ମାଧାପୁରରେ ପାଣି ଲିକ୍ ହେଉଛି, ଏକ ସପ୍ତାହ ହେଲା କେହି ଠିକ୍ କରୁନାହାଁନ୍ତି।", lang:"or", loc:"madhapur", days:6, status:"new", name:"ସୁନୀତା" }
+];
+
+/* Live-simulation phrase bank (streamed in live mode; engine classifies them fresh) */
+const LIVE_PHRASES = [
+  { text:"తోలిచౌకి వద్ద పెద్ద గుంత ఏర్పడింది, రాత్రి బైక్ దూకి పడ్డారు.", lang:"te" },
+  { text:"సికింద్రాబాద్ పారడైస్ దగ్గర చెత్త కుప్పలు పేరుకుపోయాయి.", lang:"te" },
+  { text:"కుకట్‌పల్లిలో మురుగునీరు రోడ్డు మీదకు వస్తోంది.", lang:"te" },
+  { text:"అమీర్పేట్ మెట్రో స్టేషన్ దగ్గర నీటి పైపు లీక్ అయింది.", lang:"te" },
+  { text:"మియాపూర్‌లో వీధి దీపాలు పని చేయట్లేదు, పూర్తి చీకటి.", lang:"te" },
+  { text:"బంజారా హిల్స్ రోడ్డు 12లో వీధి కుక్కల బాధ పెరిగింది.", lang:"te" },
+  { text:"मलाकपेट में नाली जाम हो गई है, गंदा पानी इकट्ठा हो गया है।", lang:"hi" },
+  { text:"हैदराबाद बेगमपेट में बड़ा गड्ढा है, स्कूल वाले बच्चों को खतरा है।", lang:"hi" },
+  { text:"चांदानगर में कूड़ा नहीं उठ रहा है, हफ्ते भर से।", lang:"hi" },
+  { text:"Massive garbage dump near Charminar bus stop, unbearable smell.", lang:"en" },
+  { text:"Potholes all over the road near Attapur flyover, two accidents this week.", lang:"en" },
+  { text:"Water tanker never comes to our street in Nagole, three weeks of water problem.", lang:"en" },
+  { text:"Drainage overflow near Hayathnagar main road, children cannot walk to school.", lang:"en" },
+  { text:"Stray cattle blocking traffic at Balanagar junction in the mornings.", lang:"en" },
+  { text:"உப்பல் பகுதியில் தெரு விளக்கு எரியவில்லை.", lang:"ta" },
+  { text:"ગચ્ચિબૌલિ નજીક રસ્તા પર મોટા ખાડા છે.", lang:"gu" },
+  { text:"ଡିଲସୁଖ୍‌ନଗର ରେ ନାଳ ବନ୍ଦ ହୋଇଯାଇଛି।", lang:"or" }
+];
+/* ================================================================
+   CivicNLP ENGINE — language detection, classification, location
+   extraction, priority scoring, official letter drafting.
+   Rule-based, explainable, fully on-device. Exposed as window.CivicEngine.
+   ================================================================ */
+const REASON_LABELS = {
+  te:{ cat:"వర్గ తీవ్రత", danger:"ప్రమాద పదాలు: {kw}", vuln:"పాఠశాల/ఆసుపత్రి/పిల్లల ప్రస్తావన", dur:"ఎక్కువ కాలంగా ఉంది", rec:"దగ్గరలో ఇటీవలే ఇలాంటి {n} ఫిర్యాదులు" },
+  hi:{ cat:"श्रेणी की गंभीरता", danger:"खतरे के शब्द: {kw}", vuln:"स्कूल/अस्पताल/बच्चों का उल्लेख", dur:"लंबे समय से लंबित", rec:"पास में हाल में ऐसी {n} शिकायतें" },
+  en:{ cat:"Category severity", danger:"Danger words: {kw}", vuln:"School/hospital/children mentioned", dur:"Pending for a long time", rec:"{n} similar complaints nearby recently" },
+  gu:{ cat:"શ્રેણીની ગંભીરતા", danger:"ભયના શબ્દો: {kw}", vuln:"શાળા/હોસ્પિટલ/બાળકોનો ઉલ્લેખ", dur:"લાંબા સમયથી પડેલું", rec:"નજીકમાં તાજેતરમાં આવી {n} ફરિયાદો" },
+  ta:{ cat:"வகையின் தீவிரம்", danger:"ஆபத்து சொற்கள்: {kw}", vuln:"பள்ளி/மருத்துவமனை/குழந்தைகள் குறிப்பிடப்பட்டது", dur:"நீண்ட நாட்களாக நிலுவை", rec:"அருகில் சமீபத்தில் இதே போன்ற {n} புகார்கள்" },
+  or:{ cat:"ଶ୍ରେଣୀର ଗମ୍ଭୀରତା", danger:"ବିପଦ ଶବ୍ଦ: {kw}", vuln:"ସ୍କୁଲ/ଡାକ୍ତରଖାନା/ପିଲାମାନେ ଉଲ୍ଲେଖ", dur:"ଅନେକ ଦିନରୁ ଲମ୍ବିଛି", rec:"ନିକଟରେ ଏହି ପରି {n} ଅଭିଯୋଗ" }
+};
+const LETTER_LABELS = {
+  te:{ loc:"ప్రాంతం", cat:"వర్గం", pri:"ప్రాధాన్యత", reported:"ఫిర్యాదు తేదీ", expected:"పరిష్కార ప్రమాణం", lang:"భాష", zone:"జోన్", days:"రోజులు", approx:"సూచనాత్మకం" },
+  hi:{ loc:"जगह", cat:"श्रेणी", pri:"प्राथमिकता", reported:"दर्ज तिथि", expected:"समाधान मानक", lang:"भाषा", zone:"ज़ोन", days:"दिन", approx:"सांकेतिक" },
+  en:{ loc:"Location", cat:"Category", pri:"Priority", reported:"Reported on", expected:"Expected resolution", lang:"Language", zone:"Zone", days:"days", approx:"indicative" },
+  gu:{ loc:"જગ્યા", cat:"શ્રેણી", pri:"પ્રાથમિકતા", reported:"નોંધ તારીખ", expected:"ઉકેલ ધોરણ", lang:"ભાષા", zone:"ઝોન", days:"દિવસ", approx:"સંકેતાત્મક" },
+  ta:{ loc:"இடம்", cat:"வகை", pri:"முன்னுரிமை", reported:"பதிவு தேதி", expected:"தீர்வு தரம்", lang:"மொழி", zone:"மண்டலம்", days:"நாட்கள்", approx:"சுட்டிக்காட்டும்" },
+  or:{ loc:"ସ୍ଥାନ", cat:"ଶ୍ରେଣୀ", pri:"ପ୍ରାଥମିକତା", reported:"ଦାଖଲ ତାରିଖ", expected:"ସମାଧାନ ମାନ", lang:"ଭାଷା", zone:"ଜୋନ", days:"ଦିନ", approx:"ସୂଚକ" }
+};
+/* Romanised-Telugu (Tenglish) markers — these words are Telugu typed in Roman script */
+const TL_ONLY = new Set(["gundu","guntalu","guntu","roadu","chetta","kuppa","neellu","neeru","nala","naala",
+  "moorugu neellu","kukkalu","kukka","aavulu","kothulu","batilu","batlu","andhama","varamuluga","rojulu",
+  "rojuluga","nelalu","pramadam","pramadakaram","pillalu","bussu stand","chettu koolindi","aakramana"]);
+
+const CivicEngine = (() => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function normalize(text){
+    return String(text || "")
+      .replace(/[\u200b\u200c\u200d]/g, "")   // strip zero-width joiners so Telugu compounds match
+      .toLowerCase()
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  function scrub(text){ // keep only word characters of our scripts, single-spaced
+    return " " + normalize(text)
+      .replace(/[^a-z0-9\u0c00-\u0c7f\u0900-\u097f\u0a80-\u0aff\u0b00-\u0b7f\u0b80-\u0bff]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() + " ";
+  }
+
+  /* ---- Language detection by Unicode script ranges ---- */
+  function detectLanguage(text){
+    const t = String(text || "");
+    if (t.trim().length < 2) return null;
+    const counts = { te:0, hi:0, gu:0, or:0, ta:0, latin:0 };
+    for (const ch of t){
+      const cp = ch.codePointAt(0);
+      if (cp >= 0x0C00 && cp <= 0x0C7F) counts.te++;
+      else if (cp >= 0x0900 && cp <= 0x097F) counts.hi++;
+      else if (cp >= 0x0A80 && cp <= 0x0AFF) counts.gu++;
+      else if (cp >= 0x0B00 && cp <= 0x0B7F) counts.or++;
+      else if (cp >= 0x0B80 && cp <= 0x0BFF) counts.ta++;
+      else if ((cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)) counts.latin++;
+    }
+    let best = null, bestN = 0;
+    for (const k of ["te","hi","gu","or","ta"]){
+      if (counts[k] > bestN){ best = k; bestN = counts[k]; }
+    }
+    if (best && bestN >= 2) return best;
+    if (counts.latin >= 3){
+      const norm = normalize(t);
+      for (const w of TL_ONLY){ if (norm.includes(w)) return "te-Latn"; }
+      return "en";
+    }
+    return null;
+  }
+  function languageDisplay(code){
+    if (code === "te-Latn") return "Tenglish · తెలుగు (Roman)";
+    return LANG_BY[code] ? LANG_BY[code].native : code;
+  }
+
+  /* ---- Multilingual keyword classifier ---- */
+  function classify(text){
+    const norm = " " + normalize(text) + " ";
+    const scored = CATEGORIES.map(cat => {
+      const matched = [];
+      for (const langKey of ["te","hi","en","gu","ta","or","tl"]){
+        (cat.kw[langKey] || []).forEach(kw => {
+          if (kw && norm.includes(kw) && !matched.includes(kw)) matched.push(kw);
+        });
+      }
+      /* drop keywords subsumed by a longer match ("stray dogs" subsumes "dogs"/"dog") */
+      const kept = matched.filter(kw => !matched.some(o => o !== kw && o.length > kw.length && o.includes(kw)));
+      /* weight rarer/specific keywords (longer words) higher than generic ones */
+      const score = kept.reduce((s, kw) => s + 1 + Math.min(kw.length, 16) / 10, 0);
+      return { cat, score, matched: kept };
+    }).sort((a,b) => b.score - a.score);
+    const best = scored[0];
+    if (!best || best.score === 0) return { categoryId:"other", confidence:0, matched:[] };
+    const second = scored[1] ? scored[1].score : 0;
+    let confidence;
+    if (best.score >= 3) confidence = 86 + Math.min(12, (best.score - 3) * 5);
+    else if (best.score >= 1.8) confidence = 74;
+    else confidence = 57;
+    if (best.score - second < 0.25) confidence = 50; // too close — genuinely unsure
+    return { categoryId:best.cat.id, confidence:Math.min(confidence, 98), matched:best.matched };
+  }
+
+  /* ---- Location extraction from the locality gazetteer ---- */
+  function extractLocation(text){
+    const norm = scrub(text);
+    let best = null, bestLen = 0;
+    for (const loc of LOCALITIES){
+      const needles = [loc.en, loc.te].concat(loc.aliases || []);
+      for (const raw of needles){
+        const n = scrub(raw);                 // space-wrapped
+        const core = n.slice(1, -1);
+        if (core.length < 3) continue;
+        const indic = /[\u0900-\u097f\u0a80-\u0aff\u0b00-\u0b7f\u0b80-\u0bff\u0c00-\u0c7f]/.test(core);
+        const hit = indic ? norm.includes(core) : norm.includes(n);
+        if (hit && core.length > bestLen){ best = loc; bestLen = core.length; }
+      }
+    }
+    return best;
+  }
+
+  /* ---- Priority scoring (transparent, per the outline formula) ---- */
+  function kwHit(text, dict){
+    const norm = " " + normalize(text) + " ";
+    const lang = detectLanguage(text);
+    const L = lang === "te-Latn" ? "tl" : lang;
+    const langs = new Set(["en", "te"]); if (L) langs.add(L);
+    const hits = [];
+    for (const k of langs){
+      (dict[k] || []).forEach(kw => { if (kw && norm.includes(kw) && !hits.includes(kw)) hits.push(kw); });
+    }
+    return hits;
+  }
+  function distKm(lat1, lng1, lat2, lng2){
+    const R = 6371, d = Math.PI / 180;
+    const dLat = (lat2 - lat1) * d, dLng = (lng2 - lng1) * d;
+    const a = Math.sin(dLat/2) ** 2 + Math.cos(lat1*d) * Math.cos(lat2*d) * Math.sin(dLng/2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+  }
+  function priorityScore(text, categoryId, locId, existingComplaints){
+    const cat = CAT_BY[categoryId] || CAT_BY.other;
+    const reasons = [{ t:"cat", pts:cat.base }];
+    const sev = kwHit(text, SEVERITY_KW);
+    if (sev.length){
+      reasons.push({ t:"danger", pts:Math.min(24, sev.length * 8), kw:sev.slice(0, 3).join(", ") });
+    }
+    if (kwHit(text, VULNERABLE_KW).length) reasons.push({ t:"vuln", pts:10 });
+    if (kwHit(text, DURATION_KW).length) reasons.push({ t:"dur", pts:10 });
+    let rec = 0;
+    const loc = locId ? LOC_BY[locId] : null;
+    if (loc){
+      rec = (existingComplaints || []).filter(c => {
+        if (c.category !== categoryId || c.status === "resolved") return false;
+        const other = LOC_BY[c.locality];
+        if (!other) return false;
+        const ageDays = (Date.now() - new Date(c.created_at)) / 86400000;
+        return ageDays <= 30 && distKm(loc.lat, loc.lng, other.lat, other.lng) <= 1.5;
+      }).length;
+    }
+    if (rec > 0) reasons.push({ t:"rec", pts:Math.min(24, rec * 8), n:rec });
+    const raw = reasons.reduce((s, r) => s + r.pts, 0);
+    const score = Math.max(5, Math.min(100, Math.round(raw)));
+    const tier = (PRIORITIES.find(p => score >= p.min) || PRIORITIES[3]).id;
+    return { score, tier, reasons, recurrence:rec };
+  }
+
+  /* ---- Official letter drafting ---- */
+  function draftLetter(c, lang){
+    const T = I18N[lang] || I18N.en;
+    const L = LETTER_LABELS[lang] || LETTER_LABELS.en;
+    const cat = CAT_BY[c.category] || CAT_BY.other;
+    const loc = LOC_BY[c.locality] || { en:c.locality || "Hyderabad", zone:"" };
+    const locale = LANG_BY[c.language] ? LANG_BY[c.language].locale : "en-IN";
+    let dateStr;
+    try { dateStr = new Date(c.created_at).toLocaleDateString(locale, { day:"2-digit", month:"2-digit", year:"numeric" }); }
+    catch(e){ dateStr = new Date(c.created_at).toLocaleDateString("en-IN"); }
+    const pri = PRIORITIES.find(p => p.id === c.priority_tier) || PRIORITIES[3];
+    const langName = languageDisplay(c.language);
+    const catName = cat.names[lang] || cat.names.en;
+    const locName = (lang !== "en" && loc.te) ? loc.te + " (" + loc.en + ")" : loc.en;
+    return [
+      T.letterTo,
+      cat.dept + ", Hyderabad.",
+      "",
+      T.letterSubject + " " + catName + " — " + locName + ", Hyderabad (" + T.letterIdLbl + " " + c.id + ")",
+      "",
+      T.letterOpen,
+      "",
+      "\u201C" + c.description + "\u201D",
+      "",
+      L.loc + ": " + loc.en + (loc.zone ? " (" + L.zone + ": " + loc.zone + ")" : "") + ", Hyderabad",
+      L.cat + ": " + catName,
+      L.pri + ": " + T[pri.key] + " (" + c.priority_score + "/100)",
+      L.reported + ": " + dateStr,
+      L.expected + ": " + c.sla_days + " " + L.days + " (" + L.approx + ")",
+      L.lang + ": " + langName,
+      "",
+      T.letterReq,
+      "",
+      T.letterThanks + ",",
+      (c.citizen_name || T.letterConcerned) + ",",
+      loc.en + ", Hyderabad.",
+      T.letterDate + " " + dateStr
+    ].join("\n");
+  }
+
+  /* ---- One-shot analysis used by the wizard and live simulation ---- */
+  function analyze(text, existingComplaints){
+    const language = detectLanguage(text);
+    const category = classify(text);
+    const location = extractLocation(text);
+    const priority = priorityScore(text, category.categoryId, location ? location.id : null, existingComplaints || []);
+    return { language, category, location, priority };
+  }
+
+  return { detectLanguage, languageDisplay, classify, extractLocation, priorityScore, draftLetter, analyze, normalize, distKm };
+})();
+window.CivicEngine = CivicEngine;
+
+/* ================================================================
+   CivicDB — the backend contract (Supabase-shaped, async, reactive).
+   PRODUCTION SWAP: implement list/get/insert/update/subscribe over the
+   Supabase JS client and change this factory — the UI does not change.
+     const db = createSupabaseAdapter({ url, key });
+   Row-level security: insert allowed for own rows (anon), updates via
+   service role; realtime channel replaces the local event emitter.
+   ================================================================ */
+const CivicDB = (() => {
+  const KEY = "civicsaathi.v1";
+  let mem = null;                       // memory fallback if storage is unavailable
+  const canStore = (() => {
+    try { localStorage.setItem("__cs_test", "1"); localStorage.removeItem("__cs_test"); return true; }
+    catch(e){ return false; }
+  })();
+  let listeners = [];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const latency = () => 130 + Math.random() * 170;
+
+  function read(){
+    if (!canStore) return mem;
+    try { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; }
+    catch(e){ return null; }
+  }
+  function write(db){
+    if (!canStore){ mem = db; return; }
+    try { localStorage.setItem(KEY, JSON.stringify(db)); }
+    catch(e){ mem = db; }
+  }
+  function emit(){ listeners.forEach(f => { try { f(); } catch(e){} }); }
+
+  function buildSeed(){
+    const db = { complaints:[], mine:[], counter:0 };
+    const order = ["new","ack","progress","resolved"];
+    SEEDS.forEach((s, i) => {
+      db.counter++;
+      const id = "HYD-2026-" + String(db.counter).padStart(4, "0");
+      const created = Date.now() - s.days * 86400000 - (i % 7) * 3600000;
+      const an = CivicEngine.analyze(s.text, db.complaints);
+      const cat = CAT_BY[an.category.categoryId] || CAT_BY.other;
+      const loc = LOC_BY[s.loc] || LOCALITIES[0];
+      const history = [{ st:"new", at:created }];
+      const at = d => created + d * 3600000;
+      if (["ack","progress","resolved"].includes(s.status)) history.push({ st:"ack", at:at(5) });
+      if (["progress","resolved"].includes(s.status)) history.push({ st:"progress", at:at(26) });
+      let resolvedAt = null;
+      if (s.status === "resolved"){ resolvedAt = at(24 * (1.5 + (i % 5))); history.push({ st:"resolved", at:resolvedAt }); }
+      const pri = an.priority;
+      db.complaints.push({
+        id, created_at:created, resolved_at:resolvedAt,
+        language:s.lang, category:cat.id, description:s.text,
+        locality:loc.id, lat:loc.lat, lng:loc.lng, zone:loc.zone,
+        priority_score:pri.score, priority_tier:pri.tier, priority_reasons:pri.reasons,
+        department:cat.dept, sla_days:cat.sla,
+        status:s.status, status_history:history,
+        citizen_name:s.name || null, citizen_phone:null, photo:null, source:"demo"
+      });
+    });
+    return db;
+  }
+  function ensure(){
+    let db = read();
+    if (!db || !Array.isArray(db.complaints)){ db = buildSeed(); write(db); }
+    return db;
+  }
+
+  return {
+    async list(){
+      await sleep(latency());
+      return ensure().complaints.slice();
+    },
+    async get(id){
+      await sleep(60);
+      return ensure().complaints.find(c => c.id === id) || null;
+    },
+    async insert(rec){
+      await sleep(latency());
+      const db = ensure();
+      db.counter++;
+      rec.id = "HYD-2026-" + String(db.counter).padStart(4, "0");
+      rec.created_at = Date.now();
+      rec.status_history = [{ st:"new", at:rec.created_at }];
+      db.complaints.push(rec);
+      db.mine.push(rec.id);
+      write(db); emit();
+      return rec;
+    },
+    async update(id, patch){
+      await sleep(latency() * 0.6);
+      const db = ensure();
+      const c = db.complaints.find(x => x.id === id);
+      if (!c) return null;
+      Object.assign(c, patch);
+      if (patch.status && patch.status !== "new"){
+        if (c.status_history[c.status_history.length - 1].st !== patch.status){
+          c.status_history.push({ st:patch.status, at:Date.now() });
+        }
+        if (patch.status === "resolved" && !c.resolved_at) c.resolved_at = Date.now();
+      }
+      write(db); emit();
+      return c;
+    },
+    subscribe(fn){
+      listeners.push(fn);
+      return () => { listeners = listeners.filter(f => f !== fn); };
+    },
+    export(){
+      return JSON.stringify(ensure(), null, 2);
+    },
+    mine(){
+      return ensure().mine || [];
+    },
+    reset(){
+      write(buildSeed()); emit();
+    }
+  };
+})();
+window.CivicDB = CivicDB;
+/* ================================================================
+   UI — state, helpers, router, wizard (4 steps), voice input
+   ================================================================ */
+const state = {
+  lang: "te", view: "file", step: 0,
+  wiz: { lang: null, text: "", photo: null, locId: null, catOverride: null, letterLang: null, name: "", phone: "" },
+  complaints: [], loading: true,
+  filters: { cat: "all", st: "all", q: "", sort: "new" },
+  live: false, liveTimer: null, unsub: null,
+  lastAnalysis: null, lastSubmitted: null
+};
+function t(key){
+  const d = I18N[state.lang] || I18N.en;
+  if (d[key] !== undefined) return d[key];
+  if (I18N.en[key] !== undefined) return I18N.en[key];
+  return key;
+}
+function esc(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function fmtDate(ts){
+  const d = new Date(ts);
+  const loc = LANG_BY[state.lang] ? LANG_BY[state.lang].locale : "te-IN";
+  try { return d.toLocaleDateString(loc, { day:"2-digit", month:"short", year:"numeric" }); }
+  catch(e){ return d.toISOString().slice(0, 10); }
+}
+function catName(catId, lang){ const c = CAT_BY[catId] || CAT_BY.other; return c.names[lang] || c.names.en; }
+function toast(msg, kind){
+  const z = document.getElementById("toastZone");
+  const d = document.createElement("div");
+  d.className = "toast" + (kind ? " " + kind : "");
+  d.innerHTML = msg;
+  z.appendChild(d);
+  setTimeout(() => { d.style.transition = "opacity .4s"; d.style.opacity = "0"; setTimeout(() => d.remove(), 420); }, 4000);
+}
+
+/* ---- i18n apply ---- */
+function applyI18n(){
+  document.documentElement.lang = state.lang;
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.getAttribute("data-i18n")); });
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.setAttribute("placeholder", t(el.getAttribute("data-i18n-ph"))); });
+  const sel = document.getElementById("langSelect");
+  if (sel) sel.value = state.lang;
+  try { localStorage.setItem("civicsaathi.lang", state.lang); } catch(e){}
+  renderSteps();
+}
+
+/* ---- view router ---- */
+function switchView(v){
+  state.view = v;
+  document.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === v)));
+  document.querySelectorAll(".view").forEach(s => s.classList.toggle("active", s.id === "view-" + v));
+  if (v === "dash"){ ensureMap(); renderDashboard(); }
+  if (v === "track"){ renderTrack(); }
+  if (v === "file"){ renderWizard(); }
+}
+
+/* ---- steps header ---- */
+function renderSteps(){
+  const el = document.getElementById("steps");
+  if (!el) return;
+  const labels = [t("stepLang"), t("stepDescribe"), t("stepLocation"), t("stepReview")];
+  let html = labels.map((s, i) =>
+    `<div class="step ${i === state.step ? "active" : ""} ${i < state.step ? "done" : ""}"><span class="n">${i < state.step ? "✓" : i + 1}</span><span>${esc(s)}</span></div>`
+  ).join("");
+  if (state.step >= 4) html += `<div class="step done active"><span class="n">✓</span><span>${esc(t("stepDone"))}</span></div>`;
+  el.innerHTML = html;
+}
+
+/* ================================================================
+   WIZARD
+   ================================================================ */
+function renderWizard(){
+  renderSteps();
+  const wz = document.getElementById("wz");
+  if (state.step === 0) stepLanguage(wz);
+  else if (state.step === 1) stepDescribe(wz);
+  else if (state.step === 2) stepLocation(wz);
+  else if (state.step === 3) stepReview(wz);
+  else stepSuccess(wz);
+}
+
+/* ---- Step 1: choose language ---- */
+function stepLanguage(wz){
+  wz.innerHTML = `
+    <div class="card">
+      <div class="card-title"><span>🌐</span><span>${esc(t("stepLangTitle"))}</span></div>
+      <p class="muted small">${esc(t("stepLangNote"))}</p>
+      <div class="lang-grid">
+        ${LANGS.map(l => `
+          <button class="lang-card" data-lang="${l.code}" aria-pressed="${state.wiz.lang === l.code}">
+            ${l.priority ? `<span class="tag">${esc(t("langPriority"))}</span>` : ""}
+            <span class="native">${esc(l.native)}</span>
+            <span class="en">${esc(l.english)}</span>
+          </button>`).join("")}
+      </div>
+      <p class="muted small" style="margin-top:.9rem">💡 ${esc(t("langSwitchNote"))}</p>
+    </div>`;
+  wz.querySelectorAll(".lang-card").forEach(b => b.onclick = () => {
+    state.wiz.lang = b.dataset.lang;
+    state.lang = b.dataset.lang;
+    state.wiz.letterLang = b.dataset.lang === "te-Latn" ? "en" : b.dataset.lang;
+    state.step = 1;
+    applyI18n(); renderWizard();
+  });
+}
+
+/* ---- Step 2: describe (voice / text) ---- */
+let voiceActive = false, analyzeTimer = null;
+function stepDescribe(wz){
+  const micOK = VoiceIO.supported();
+  wz.innerHTML = `
+    <div class="card">
+      <div class="card-title"><span>🗣️</span><span>${esc(t("stepDescribeTitle"))}</span></div>
+      <p class="muted small">${esc(t("describeHint"))}</p>
+      <textarea id="descText" class="describe-area" rows="5" placeholder="${esc(t("describePh"))}">${esc(state.wiz.text)}</textarea>
+      <div class="mic-row">
+        <button id="micBtn" class="mic-btn" title="te-IN / hi-IN / en-IN / gu-IN / ta-IN / or-IN">🎙️ ${esc(t("micStart"))}</button>
+        <label class="btn btn-ghost" style="cursor:pointer">📷 ${esc(t("attachPhoto"))}<input type="file" id="photoIn" accept="image/*" hidden></label>
+      </div>
+      <div id="photoRow"></div>
+      <div class="chips">
+        <span class="muted small">${esc(t("examples"))}</span>
+        ${(EXAMPLES[state.wiz.lang] || EXAMPLES.en).map(x => `<button class="chip" data-ex="${esc(x)}">${esc(x.length > 52 ? x.slice(0, 52) + "…" : x)}</button>`).join("")}
+      </div>
+      <div id="livePanel"></div>
+      <div class="mic-row" style="justify-content:space-between;margin-top:1rem">
+        <button class="btn btn-ghost" id="wzBack">${esc(t("back"))}</button>
+        <button class="btn btn-primary btn-lg" id="wzNext">${esc(t("next"))}</button>
+      </div>
+    </div>`;
+  const ta = document.getElementById("descText");
+  ta.oninput = () => {
+    state.wiz.text = ta.value;
+    clearTimeout(analyzeTimer);
+    analyzeTimer = setTimeout(renderAnalysis, 300);
+  };
+  document.getElementById("wzBack").onclick = () => { state.step = 0; renderWizard(); };
+  document.getElementById("wzNext").onclick = () => {
+    if (state.wiz.text.trim().length < 5){ toast(esc(t("needDesc")), "warn"); return; }
+    state.step = 2; renderWizard();
+  };
+  document.getElementById("micBtn").onclick = toggleVoice;
+  document.getElementById("photoIn").onchange = e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    resizePhoto(f, 720, d => { state.wiz.photo = d; renderWizard(); });
+  };
+  wz.querySelectorAll(".chip[data-ex]").forEach(c => c.onclick = () => {
+    state.wiz.text = c.dataset.ex;
+    ta.value = state.wiz.text;
+    renderAnalysis();
+  });
+  renderPhotoRow();
+  renderAnalysis();
+  renderMicBtn();
+}
+function renderPhotoRow(){
+  const el = document.getElementById("photoRow");
+  if (!el) return;
+  el.innerHTML = state.wiz.photo
+    ? `<span class="photo-row"><img class="photo-thumb" src="${state.wiz.photo}" alt="photo evidence">
+       <button class="btn btn-danger btn-sm" id="photoRm">${esc(t("removePhoto"))}</button></span>`
+    : "";
+  const rm = document.getElementById("photoRm");
+  if (rm) rm.onclick = () => { state.wiz.photo = null; renderWizard(); };
+}
+function resizePhoto(file, maxSide, cb){
+  const img = new Image();
+  const rd = new FileReader();
+  rd.onload = () => { img.src = rd.result; };
+  img.onload = () => {
+    const sc = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    cb(cv.toDataURL("image/jpeg", 0.72));
+  };
+  rd.readAsDataURL(file);
+}
+function renderAnalysis(){
+  const el = document.getElementById("livePanel");
+  if (!el) return;
+  const text = state.wiz.text || "";
+  if (text.trim().length < 4){
+    el.innerHTML = `<div class="analysis"><h4>🤖 ${esc(t("liveAnalysis"))}</h4><p class="muted small" style="margin:0">${esc(t("aiNone"))}</p></div>`;
+    return;
+  }
+  const an = CivicEngine.analyze(text, state.complaints);
+  state.lastAnalysis = an;
+  const cat = CAT_BY[an.category.categoryId] || CAT_BY.other;
+  const loc = an.location;
+  const conf = an.category.confidence;
+  el.innerHTML = `<div class="analysis">
+    <h4>🤖 ${esc(t("liveAnalysis"))} — ${esc(t("aiDetected"))}</h4>
+    <div class="a-rows">
+      <div class="a-row"><span class="a-k">${esc(t("aiLanguage"))}</span><b>${esc(CivicEngine.languageDisplay(an.language) || "—")}</b></div>
+      <div class="a-row"><span class="a-k">${esc(t("aiCategory"))}</span>
+        <span class="pill" style="background:${cat.color}">${cat.icon} ${esc(catName(cat.id, state.wiz.lang))}</span>
+        ${conf > 0
+          ? `<span class="conf-bar"><i style="width:${conf}%"></i></span><b class="small">${conf}%</b>`
+          : `<span class="badge badge-warn">${esc(t("aiNone"))}</span>`}
+      </div>
+      <div class="a-row"><span class="a-k">${esc(t("aiLocation"))}</span>
+        ${loc ? `<span class="badge badge-ok">📍 ${esc(loc.en)} · ${esc(loc.zone)}</span>`
+              : `<span class="badge badge-warn">?</span>`}
+      </div>
+    </div>
+    ${conf > 0 && conf < 60 ? `<p class="small muted" style="margin:.5rem 0 0">${esc(t("aiLowConf"))}</p>` : ""}
+  </div>`;
+}
+
+/* ---- Voice input (Web Speech API) ---- */
+const VoiceIO = (() => {
+  let rec = null, active = false;
+  function supported(){ return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
+  function start(locale, onDelta, onEnd){
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return false;
+    rec = new SR();
+    rec.lang = locale; rec.continuous = true; rec.interimResults = true;
+    rec.onresult = e => {
+      let s = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) s += e.results[i][0].transcript + (e.results[i].isFinal ? " " : "");
+      onDelta(s);
+    };
+    rec.onend = () => { active = false; if (onEnd) onEnd(); };
+    rec.onerror = ev => { active = false; if (onEnd) onEnd(ev.error === "not-allowed" ? "denied" : null); };
+    try { rec.start(); active = true; } catch(e){ return false; }
+    return true;
+  }
+  function stop(){ if (rec){ try { rec.stop(); } catch(e){} } active = false; }
+  return { supported, start, stop, isActive: () => active };
+})();
+function toggleVoice(){
+  if (!VoiceIO.supported()){ toast(esc(t("micUnsupported")), "warn"); return; }
+  if (voiceActive){ voiceActive = false; VoiceIO.stop(); renderMicBtn(); return; }
+  const locale = LANG_BY[state.wiz.lang] ? LANG_BY[state.wiz.lang].locale : "te-IN";
+  const base = state.wiz.text ? state.wiz.text.replace(/\s+$/, "") + " " : "";
+  voiceActive = true; renderMicBtn();
+  VoiceIO.start(locale,
+    s => {
+      state.wiz.text = base + s;
+      const ta = document.getElementById("descText");
+      if (ta) ta.value = state.wiz.text;
+      renderAnalysis();
+    },
+    err => { voiceActive = false; renderMicBtn(); if (err === "denied") toast(esc(t("micDenied")), "warn"); });
+}
+function renderMicBtn(){
+  const b = document.getElementById("micBtn");
+  if (!b) return;
+  b.classList.toggle("listening", voiceActive);
+  b.textContent = voiceActive ? "⏹ " + t("micStop") + " · " + t("micListening") : "🎙️ " + t("micStart");
+}
+
+/* ---- Step 3: location ---- */
+function stepLocation(wz){
+  const loc = state.wiz.locId ? LOC_BY[state.wiz.locId] : null;
+  const an = CivicEngine.analyze(state.wiz.text || "", []);
+  wz.innerHTML = `
+    <div class="card">
+      <div class="card-title"><span>📍</span><span>${esc(t("stepLocTitle"))}</span></div>
+      ${an.location && !state.wiz.locId ? `
+        <p class="small" style="margin:0 0 .7rem"><b>✨ ${esc(t("locDetected"))}:</b>
+          <span class="badge badge-ok">${esc(an.location.te)} (${esc(an.location.en)})</span>
+          <button class="btn btn-accent btn-sm" id="useDetected">✓</button></p>` : ""}
+      <div class="loc-grid">
+        <div>
+          <div class="loc-search">
+            <input id="locSearch" class="loc-input" placeholder="${esc(t("locSearchPh"))}" autocomplete="off">
+            <div id="locList" class="loc-list" hidden></div>
+          </div>
+          <div class="mic-row">
+            <button class="btn btn-ghost" id="gpsBtn">${esc(t("useGps"))}</button>
+          </div>
+          <div id="locResult">${loc ? `
+            <div class="gps-ok">
+              <span class="badge badge-ok" style="font-size:.95rem;padding:.45rem .85rem">📍 ${esc(loc.te)} · ${esc(loc.en)}</span>
+              <span class="muted small">${esc(t("locZone"))}: ${esc(loc.zone)}</span>
+            </div>` : `<p class="small muted" style="margin-top:.6rem">${esc(t("pinHint"))}</p>`}
+          </div>
+          <p class="small muted" style="margin-top:.8rem">${esc(t("enterLocManually"))}</p>
+          <div class="chips" id="popLocs">
+            ${LOCALITIES.slice(0, 14).map(l => `<button class="chip" data-loc="${l.id}">${esc(l.en)}</button>`).join("")}
+          </div>
+        </div>
+        <div><div id="miniMap" class="map-mini"></div></div>
+      </div>
+      <div class="mic-row" style="justify-content:space-between;margin-top:1rem">
+        <button class="btn btn-ghost" id="wzBack">${esc(t("back"))}</button>
+        <button class="btn btn-primary btn-lg" id="wzNext">${esc(t("next"))}</button>
+      </div>
+    </div>`;
+  const search = document.getElementById("locSearch"), list = document.getElementById("locList");
+  const useDetected = document.getElementById("useDetected");
+  if (useDetected) useDetected.onclick = () => { state.wiz.locId = an.location.id; renderWizard(); };
+  function filterLocs(q){
+    const n = CivicEngine.normalize(q);
+    if (!n){ list.hidden = true; return; }
+    const hits = LOCALITIES.filter(l =>
+      CivicEngine.normalize(l.en).includes(n) || CivicEngine.normalize(l.te).includes(n) ||
+      (l.aliases || []).some(a => CivicEngine.normalize(a).includes(n))
+    ).slice(0, 8);
+    list.hidden = false;
+    list.innerHTML = hits.length
+      ? hits.map(l => `<div class="loc-item" data-loc="${l.id}"><b>${esc(l.te)}</b> <span class="l-te">${esc(l.en)} · ${esc(l.zone)}</span></div>`).join("")
+      : `<div class="loc-item muted">${esc(t("notFound"))}</div>`;
+    list.querySelectorAll(".loc-item[data-loc]").forEach(it => it.onclick = () => {
+      state.wiz.locId = it.dataset.loc; list.hidden = true; search.value = ""; renderWizard();
+    });
+  }
+  search.oninput = () => filterLocs(search.value);
+  search.onfocus = () => { if (search.value) filterLocs(search.value); };
+  document.addEventListener("click", function hider(ev){
+    if (!ev.target.closest(".loc-search")){ list.hidden = true; }
+  });
+  wz.querySelectorAll("#popLocs .chip").forEach(c => c.onclick = () => { state.wiz.locId = c.dataset.loc; renderWizard(); });
+  document.getElementById("gpsBtn").onclick = () => {
+    if (!navigator.geolocation){ toast(esc(t("gpsFail")), "warn"); return; }
+    document.getElementById("gpsBtn").textContent = "⏳ " + t("gpsLocating");
+    navigator.geolocation.getCurrentPosition(pos => {
+      const { latitude, longitude } = pos.coords;
+      let best = null, bd = 1e9;
+      LOCALITIES.forEach(l => { const d = CivicEngine.distKm(latitude, longitude, l.lat, l.lng); if (d < bd){ bd = d; best = l; } });
+      state.wiz.locId = best.id;
+      if (bd > 12) toast("<b>" + esc(t("gpsDone")) + "</b><span class='small'>" + esc(t("gpsFar")) + "</span>", "warn");
+      else toast("<b>📍 " + esc(t("gpsDone")) + "</b> " + esc(best.en), "ok");
+      renderWizard();
+    }, () => { toast(esc(t("gpsFail")), "warn"); renderWizard(); }, { timeout: 10000 });
+  };
+  document.getElementById("wzBack").onclick = () => { state.step = 1; renderWizard(); };
+  document.getElementById("wzNext").onclick = () => {
+    if (!state.wiz.locId){ toast(esc(t("locNoneWarn")), "warn"); return; }
+    state.step = 3; renderWizard();
+  };
+  renderMiniMap(loc);
+}
+function nearestLocality(lat, lng){
+  let best = LOCALITIES[0], bd = 1e9;
+  LOCALITIES.forEach(l => { const d = CivicEngine.distKm(lat, lng, l.lat, l.lng); if (d < bd){ bd = d; best = l; } });
+  return { loc: best, km: bd };
+}
+
+/* ---- Step 4: review + official letter ---- */
+function stepReview(wz){
+  const lang = state.wiz.lang;
+  const an = CivicEngine.analyze(state.wiz.text, state.complaints);
+  const categoryId = state.wiz.catOverride || an.category.categoryId;
+  const cat = CAT_BY[categoryId] || CAT_BY.other;
+  const loc = LOC_BY[state.wiz.locId];
+  const pri = CivicEngine.priorityScore(state.wiz.text, categoryId, state.wiz.locId, state.complaints);
+  const letterLang = state.wiz.letterLang || (lang === "te-Latn" ? "en" : lang);
+  const draftRecord = {
+    id: "HYD-2026-XXXX", created_at: Date.now(), language: an.language || lang, category: categoryId,
+    description: state.wiz.text, locality: loc.id, zone: loc.zone,
+    priority_score: pri.score, priority_tier: pri.tier, sla_days: cat.sla, citizen_name: state.wiz.name || null
+  };
+  state.draft = draftRecord;
+  const letter = CivicEngine.draftLetter(draftRecord, letterLang);
+  state.draftLetter = letter;
+  const priColor = (PRIORITIES.find(p => p.id === pri.tier) || {}).color || "#16a34a";
+  const RL = REASON_LABELS[state.lang] || REASON_LABELS.en;
+  wz.innerHTML = `
+    <div class="card">
+      <div class="card-title"><span>📄</span><span>${esc(t("stepReviewTitle"))}</span></div>
+      <div class="review-grid">
+        <div>
+          <div class="card-title" style="font-size:.95rem"><span>📜</span>${esc(t("officialDraft"))}
+            ${lang !== "en" && lang !== "te-Latn" ? `<button class="btn btn-ghost btn-sm" id="letterToggle">${letterLang === "en" ? esc(t("showOriginal")) : esc(t("showEnglish"))}</button>` : ""}
+          </div>
+          <div class="letter"><pre id="letterText"></pre></div>
+          <div class="letter-actions">
+            <button class="btn btn-ghost btn-sm" id="letterCopy">${esc(t("copyLetter"))}</button>
+            <button class="btn btn-ghost btn-sm" id="letterDl">${esc(t("downloadLetter"))}</button>
+            <button class="btn btn-ghost btn-sm" id="letterPrint">${esc(t("printLetter"))}</button>
+            <button class="btn btn-ghost btn-sm" id="letterListen">${esc(t("listenDraft"))}</button>
+          </div>
+        </div>
+        <div class="meta-stack">
+          <div class="meta-box">
+            <h4>${esc(t("fCategory"))}</h4>
+            <select id="catSel" class="loc-input" style="width:100%">
+              ${CATEGORIES.map(c => `<option value="${c.id}" ${c.id === categoryId ? "selected" : ""}>${c.icon} ${esc(catName(c.id, letterLang))}</option>`).join("")}
+            </select>
+          </div>
+          <div class="meta-box">
+            <h4>${esc(t("fPriority"))}</h4>
+            <div class="pri-meter">
+              <div class="bar"><i style="width:${pri.score}%;background:${priColor}"></i></div>
+              <b style="color:${priColor}">${pri.score}</b>
+              <span class="pill" style="background:${priColor}">${esc(t((PRIORITIES.find(p => p.id === pri.tier) || PRIORITIES[3]).key))}</span>
+            </div>
+            <h4 style="margin-top:.7rem">${esc(t("fReasons"))}</h4>
+            <ul class="reasons">${pri.reasons.map(r => `<li>${esc(reasonText(r, RL))}</li>`).join("")}</ul>
+          </div>
+          <div class="meta-box">
+            <h4>${esc(t("fDept"))}</h4>
+            <p class="small" style="margin:0 0 .45rem"><b>${esc(cat.dept)}</b></p>
+            <h4>${esc(t("fSla"))}</h4>
+            <p class="small" style="margin:0"><b>${cat.sla} ${esc(t("fDays"))}</b> <span class="muted">(${esc((LETTER_LABELS[state.lang] || LETTER_LABELS.en).approx)})</span></p>
+          </div>
+          <div class="meta-box">
+            <h4>${esc(t("fCitizen"))}</h4>
+            <div class="field"><label>${esc(t("fName"))}</label><input id="citName" placeholder="${esc(t("fNamePh"))}" value="${esc(state.wiz.name)}"></div>
+            <div class="field" style="margin-bottom:0"><label>${esc(t("fPhone"))}</label><input id="citPhone" placeholder="${esc(t("fPhonePh"))}" value="${esc(state.wiz.phone)}"></div>
+          </div>
+        </div>
+      </div>
+      <div class="mic-row" style="justify-content:space-between;margin-top:1rem">
+        <button class="btn btn-ghost" id="wzBack">${esc(t("back"))}</button>
+        <button class="btn btn-primary btn-lg" id="wzSubmit">${esc(t("submitComplaint"))}</button>
+      </div>
+    </div>`;
+  const pre = document.getElementById("letterText");
+  pre.textContent = letter;
+  document.getElementById("catSel").onchange = e => { state.wiz.catOverride = e.target.value; renderWizard(); };
+  document.getElementById("citName").oninput = e => { state.wiz.name = e.target.value; };
+  document.getElementById("citPhone").oninput = e => { state.wiz.phone = e.target.value; };
+  const toggle = document.getElementById("letterToggle");
+  if (toggle) toggle.onclick = () => {
+    state.wiz.letterLang = state.wiz.letterLang === "en" ? (state.wiz.lang === "te-Latn" ? "te" : state.wiz.lang) : "en";
+    renderWizard();
+  };
+  document.getElementById("wzBack").onclick = () => { state.step = 2; renderWizard(); };
+  document.getElementById("letterCopy").onclick = () => copyText(state.draftLetter || letter);
+  document.getElementById("letterDl").onclick = () => downloadText("CivicSaathi_letter.txt", state.draftLetter || letter);
+  document.getElementById("letterPrint").onclick = () => printLetter(state.draftLetter || letter);
+  document.getElementById("letterListen").onclick = () => speakText(state.wiz.text, state.wiz.lang);
+  document.getElementById("wzSubmit").onclick = submitComplaint;
+}
+function reasonText(r, RL){
+  if (r.t === "cat") return RL.cat + " (+" + r.pts + ")";
+  if (r.t === "danger") return RL.danger.replace("{kw}", r.kw) + " (+" + r.pts + ")";
+  if (r.t === "vuln") return RL.vuln + " (+" + r.pts + ")";
+  if (r.t === "dur") return RL.dur + " (+" + r.pts + ")";
+  if (r.t === "rec") return RL.rec.replace("{n}", r.n) + " (+" + r.pts + ")";
+  return "";
+}
+async function submitComplaint(){
+  const an = CivicEngine.analyze(state.wiz.text, state.complaints);
+  const categoryId = state.wiz.catOverride || an.category.categoryId;
+  const cat = CAT_BY[categoryId] || CAT_BY.other;
+  const loc = LOC_BY[state.wiz.locId];
+  const pri = CivicEngine.priorityScore(state.wiz.text, categoryId, state.wiz.locId, state.complaints);
+  try {
+    const rec = await CivicDB.insert({
+      language: an.language || state.wiz.lang, category: categoryId, description: state.wiz.text,
+      locality: loc.id, lat: loc.lat, lng: loc.lng, zone: loc.zone,
+      priority_score: pri.score, priority_tier: pri.tier, priority_reasons: pri.reasons,
+      department: cat.dept, sla_days: cat.sla, status: "new",
+      citizen_name: state.wiz.name || null, citizen_phone: state.wiz.phone || null,
+      photo: state.wiz.photo, source: "text"
+    });
+    state.lastSubmitted = rec;
+    state.wiz.text = ""; state.wiz.photo = null; state.wiz.catOverride = null; state.wiz.locId = null;
+    state.step = 4; renderWizard();
+  } catch(e){
+    toast(esc(t("errGeneric")), "warn");
+  }
+}
+
+/* ---- Step 5: success ---- */
+function stepSuccess(wz){
+  const rec = state.lastSubmitted;
+  const cat = CAT_BY[rec.category];
+  wz.innerHTML = `
+    <div class="card success-hero">
+      <div class="big">✅</div>
+      <h2>${esc(t("successTitle"))}</h2>
+      <p class="muted">${esc(t("successSub"))}</p>
+      <div class="success-id">${esc(rec.id)}</div>
+      <div class="promise">
+        <div class="card-mini"><span class="muted small">${esc(t("sYourId"))}</span><b>${esc(rec.id)}</b></div>
+        <div class="card-mini"><span class="muted small">${esc(t("sDept"))}</span><b>${cat.icon} ${esc(rec.department)}</b></div>
+        <div class="card-mini"><span class="muted small">${esc(t("sSla"))}</span><b>${rec.sla_days} ${esc(t("fDays"))}</b></div>
+      </div>
+      <div class="mic-row" style="justify-content:center">
+        <button class="btn btn-primary" id="goTrack">${esc(t("trackNow"))}</button>
+        <button class="btn btn-ghost" id="goNew">${esc(t("fileAnother"))}</button>
+      </div>
+    </div>`;
+  document.getElementById("goTrack").onclick = () => {
+    const inp = document.getElementById("trackSearch");
+    switchView("track");
+    setTimeout(() => { const i = document.getElementById("trackSearch"); if (i){ i.value = rec.id; runTrackSearch(); } }, 50);
+  };
+  document.getElementById("goNew").onclick = () => { state.step = 0; renderWizard(); };
+}
+
+/* ---- letter utilities ---- */
+function copyText(txt){
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(() => toast("<b>" + esc(t("copiedToast")) + "</b>", "ok")).catch(() => fallbackCopy(txt));
+  } else fallbackCopy(txt);
+}
+function fallbackCopy(txt){
+  const ta = document.createElement("textarea");
+  ta.value = txt; document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); toast("<b>" + esc(t("copiedToast")) + "</b>", "ok"); } catch(e){}
+  ta.remove();
+}
+function downloadText(fname, txt){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain;charset=utf-8" }));
+  a.download = fname; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function printLetter(txt){
+  const pa = document.getElementById("printArea"), pt = document.getElementById("printText");
+  pt.textContent = txt; pa.hidden = false;
+  const after = () => { pa.hidden = true; window.removeEventListener("afterprint", after); };
+  window.addEventListener("afterprint", after);
+  window.print();
+  setTimeout(after, 4000);
+}
+function speakText(text, lang){
+  if (!window.speechSynthesis) return;
+  if (speechSynthesis.speaking){ speechSynthesis.cancel(); return; }
+  const u = new SpeechSynthesisUtterance(text);
+  const loc = LANG_BY[lang] ? LANG_BY[lang].locale : "te-IN";
+  u.lang = loc; u.rate = 0.95;
+  const voices = speechSynthesis.getVoices();
+  const v = voices.find(v => v.lang === loc) || voices.find(v => v.lang && v.lang.startsWith(lang + "-"));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+/* ================================================================
+   MAP KIT — Leaflet when online (CDN), schematic fallback offline
+   ================================================================ */
+const MapKit = (() => {
+  let big = null, markers = null, mini = null, miniMarker = null, mode = "none";
+  function leafletOK(){ return typeof window.L !== "undefined" && !window.__leafletFailed; }
+
+  function pinIcon(color, crit){
+    return L.divIcon({
+      className: "",
+      html: `<span class="pin ${crit ? "crit" : ""}" style="background:${color}"><span class="c"></span></span>`,
+      iconSize: [22, 22], iconAnchor: [11, 20], popupAnchor: [0, -14]
+    });
+  }
+  function ensureBig(){
+    const el = document.getElementById("map");
+    if (!el || big) return mode;
+    if (leafletOK()){
+      try {
+        big = L.map(el, { zoomControl: true }).setView([17.385, 78.4867], 11);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19, attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(big);
+        markers = L.layerGroup().addTo(big);
+        mode = "leaflet";
+        return mode;
+      } catch(e){ /* fall through to schematic */ }
+    }
+    mode = "schematic";
+    return mode;
+  }
+  function schematicHtml(complaints){
+    const lats = LOCALITIES.map(l => l.lat), lngs = LOCALITIES.map(l => l.lng);
+    const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+    const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+    const W = 100, H = 100;
+    const px = (lat, lng) => ({
+      x: 8 + (lng - minLng) / (maxLng - minLng) * (W - 16),
+      y: 92 - (lat - minLat) / (maxLat - minLat) * (H - 20)
+    });
+    const pins = (complaints || []).map(c => {
+      const p = px(c.lat, c.lng);
+      const cat = CAT_BY[c.category] || CAT_BY.other;
+      const crit = c.status !== "resolved" && c.priority_tier === "critical";
+      return `<div class="pin-s ${crit ? "crit" : ""}" data-id="${c.id}" title="${esc(c.id)}"
+        style="left:${p.x}%;top:${p.y}%;background:${cat.color}"></div>`;
+    }).join("");
+    const labels = [["Charminar", 17.3616, 78.4747], ["Secunderabad", 17.4399, 78.4983],
+      ["Gachibowli", 17.4401, 78.3489], ["LB Nagar", 17.3457, 78.5522], ["Kukatpally", 17.4849, 78.4138]]
+      .map(([n, la, ln]) => { const p = px(la, ln); return `<span class="citylab" style="left:${p.x}%;top:${p.y + 3}%">${n}</span>`; }).join("");
+    return `<div class="schem">
+      <div class="ring" style="left:38%;top:40%;width:26%;height:30%"></div>
+      <div class="ring" style="left:30%;top:32%;width:44%;height:48%;opacity:.5"></div>
+      <div class="river" style="top:52%"></div>
+      ${labels}${pins}
+      <div class="schem-note">${esc(t("mapFallback"))}</div>
+    </div>`;
+  }
+  function drawMarkers(complaints){
+    if (mode === "leaflet" && markers){
+      markers.clearLayers();
+      complaints.forEach(c => {
+        const cat = CAT_BY[c.category] || CAT_BY.other;
+        const crit = c.status !== "resolved" && c.priority_tier === "critical";
+        const m = L.marker([c.lat, c.lng], { icon: pinIcon(cat.color, crit) });
+        m.bindPopup(`<div class="pp-title">${cat.icon} ${esc(catName(c.category, state.lang))}</div>
+          <div class="pp-meta">${esc(c.id)} · ${esc((LOC_BY[c.locality] || {}).en || "")}<br>
+          <b style="color:${(PRIORITIES.find(p => p.id === c.priority_tier) || {}).color}">${esc(t((PRIORITIES.find(p => p.id === c.priority_tier) || PRIORITIES[3]).key))} ${c.priority_score}/100</b></div>
+          <button class="btn btn-primary btn-sm" style="width:100%;margin-top:.4rem" onclick="__openDetail('${c.id}')">${esc(t("viewBtn"))}</button>`);
+        markers.addLayer(m);
+      });
+    } else {
+      const el = document.getElementById("map");
+      if (el) el.innerHTML = schematicHtml(complaints);
+      el.querySelectorAll(".pin-s").forEach(p => p.onclick = () => window.__openDetail(p.dataset.id));
+    }
+  }
+  function renderMiniMap(loc){
+    const el = document.getElementById("miniMap");
+    if (!el) return;
+    if (leafletOK()){
+      if (mini){
+        try { mini.remove(); } catch(e){}
+      }
+      mini = L.map(el).setView([loc ? loc.lat : 17.385, loc ? loc.lng : 78.4867], 12);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(mini);
+      if (loc) miniMarker = L.marker([loc.lat, loc.lng]).addTo(mini);
+      else miniMarker = null;
+      mini.on("click", e => {
+        const near = nearestLocality(e.latlng.lat, e.latlng.lng);
+        state.wiz.locId = near.loc.id;
+        const cur = document.getElementById("locResult");
+        if (cur) cur.innerHTML = `<div class="gps-ok"><span class="badge badge-ok" style="font-size:.95rem;padding:.45rem .85rem">📍 ${esc(near.loc.te)} · ${esc(near.loc.en)}</span><span class="muted small">${esc(t("locZone"))}: ${esc(near.loc.zone)}</span></div>`;
+        renderMiniMap(near.loc);
+      });
+    } else {
+      el.innerHTML = `<div class="schem" style="position:relative">
+        <div class="river" style="top:52%"></div>
+        <span class="citylab" style="left:70%;top:14%">Secunderabad</span>
+        <span class="citylab" style="left:44%;top:74%">Charminar</span>
+        <span class="citylab" style="left:8%;top:26%">Gachibowli</span>
+        ${loc ? `<div class="pin-s crit" style="left:46%;top:50%;background:#dc2626;transform:translate(-50%,-50%)"></div>` : ""}
+        <div class="schem-note">${esc(t("mapFallback"))}</div>
+      </div>`;
+    }
+  }
+  function fit(){
+    if (mode === "leaflet" && markers && markers.getLayers().length){
+      const b = L.latLngBounds(markers.getLayers().map(m => m.getLatLng()));
+      big.fitBounds(b.pad(0.12));
+    } else {
+      const el = document.getElementById("map");
+      if (el && el.querySelector) { const p = el.querySelector(".pin-s"); if (p) p.scrollIntoView({ block: "center" }); }
+    }
+  }
+  function locate(){
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(pos => {
+      const { latitude, longitude } = pos.coords;
+      if (mode === "leaflet" && big) big.flyTo([latitude, longitude], 13);
+    }, () => {}, { timeout: 8000 });
+  }
+  function focus(c){
+    if (mode === "leaflet" && big){ big.flyTo([c.lat, c.lng], 14, { duration: 0.8 }); }
+  }
+  return { ensureBig, drawMarkers, renderMiniMap, fit, locate, focus, mode: () => mode };
+})();
+
+/* ================================================================
+   DASHBOARD — stats, charts, filters, table, live mode
+   ================================================================ */
+function filtered(){
+  const f = state.filters;
+  const q = CivicEngine.normalize(f.q);
+  return state.complaints.filter(c => {
+    if (f.cat !== "all" && c.category !== f.cat) return false;
+    if (f.st !== "all" && c.status !== f.st) return false;
+    if (q && !(CivicEngine.normalize(c.description).includes(q) || c.id.toLowerCase().includes(q) ||
+      CivicEngine.normalize((LOC_BY[c.locality] || {}).en || "").includes(q))) return false;
+    return true;
+  }).sort((a, b) => f.sort === "pri"
+    ? (b.priority_score - a.priority_score || b.created_at - a.created_at)
+    : (b.created_at - a.created_at));
+}
+function ensureMap(){ MapKit.ensureBig(); }
+
+function renderDashboard(){
+  const list = filtered();
+  renderStats(list);
+  renderCharts(list);
+  renderLegend();
+  renderFilters();
+  renderTable(list);
+  MapKit.drawMarkers(list);
+}
+function renderStats(list){
+  const el = document.getElementById("stats");
+  const total = list.length;
+  const nNew = list.filter(c => c.status === "new").length;
+  const nProg = list.filter(c => c.status === "progress").length;
+  const nRes = list.filter(c => c.status === "resolved").length;
+  const nCrit = list.filter(c => c.status !== "resolved" && c.priority_tier === "critical").length;
+  const resd = list.filter(c => c.status === "resolved" && c.resolved_at);
+  const avg = resd.length
+    ? (resd.reduce((s, c) => s + (c.resolved_at - c.created_at) / 86400000, 0) / resd.length).toFixed(1)
+    : t("avgNa");
+  const cards = [
+    ["statTotal", total, "#0e7490"], ["statOpen", nNew, "#0284c7"], ["statProgress", nProg, "#f59e0b"],
+    ["statResolved", nRes, "#16a34a"], ["statCritical", nCrit, "#dc2626"], ["statAvg", avg, "#7c3aed"]
+  ];
+  el.innerHTML = cards.map(([k, v, col]) =>
+    `<div class="stat"><div class="num" style="color:${col}">${esc(String(v))}</div><div class="lbl">${esc(t(k))}</div></div>`
+  ).join("");
+}
+function renderCharts(list){
+  const side = document.getElementById("sideCharts");
+  /* status donut */
+  const counts = STATUSES.map(s => ({ s, n: list.filter(c => c.status === s.id).length }));
+  const tot = list.length || 1;
+  const R = 46, C = 2 * Math.PI * R;
+  let off = 0;
+  const segs = counts.map(({ s, n }) => {
+    const frac = n / tot;
+    const seg = `<circle r="${R}" cx="60" cy="60" fill="none" stroke="${s.color}" stroke-width="16"
+      stroke-dasharray="${(frac * C).toFixed(2)} ${C}" stroke-dashoffset="${(-off * C).toFixed(2)}" transform="rotate(-90 60 60)"></circle>`;
+    off += frac;
+    return seg;
+  }).join("");
+  /* 14-day trend */
+  const days = [];
+  for (let i = 13; i >= 0; i--){
+    const d0 = new Date(); d0.setHours(0,0,0,0); d0.setDate(d0.getDate() - i);
+    const d1 = d0.getTime() + 86400000;
+    days.push(list.filter(c => c.created_at >= d0 && c.created_at < d1).length);
+  }
+  const mx = Math.max(1, ...days);
+  const pts = days.map((n, i) => `${(i / 13 * 260).toFixed(1)},${(66 - n / mx * 56).toFixed(1)}`).join(" ");
+  /* category bars */
+  const catRows = CATEGORIES.map(c => ({ c, n: list.filter(x => x.category === c.id).length }))
+    .filter(r => r.n > 0).sort((a, b) => b.n - a.n).slice(0, 7);
+  const maxCat = Math.max(1, ...catRows.map(r => r.n));
+  /* top localities */
+  const locRows = Object.entries(list.reduce((m, c) => { m[c.locality] = (m[c.locality] || 0) + 1; return m; }, {}))
+    .map(([id, n]) => ({ l: LOC_BY[id], n })).filter(r => r.l).sort((a, b) => b.n - a.n).slice(0, 5);
+  side.innerHTML = `
+    <div class="card">
+      <div class="card-title" style="font-size:.95rem"><span>🧭</span>${esc(t("byStatus"))}</div>
+      <div class="donut-wrap">
+        <svg width="120" height="120" viewBox="0 0 120 120" role="img">
+          <circle r="${R}" cx="60" cy="60" fill="none" stroke="#e2e8f0" stroke-width="16"></circle>${segs}
+          <text x="60" y="66" text-anchor="middle" style="font-weight:800;font-size:20px;fill:#0f172a">${list.length}</text>
+        </svg>
+        <div class="donut-legend">${counts.map(({ s, n }) =>
+          `<span><i style="width:10px;height:10px;border-radius:3px;background:${s.color};display:inline-block"></i>
+           ${esc(t(s.key))} <b>${n}</b></span>`).join("")}</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title" style="font-size:.95rem"><span>📊</span>${esc(t("byCategory"))}</div>
+      <div class="cat-bars">${catRows.map(r => `
+        <div class="cat-bar-row">
+          <span class="name" title="${esc(catName(r.c.id, "en"))}">${r.c.icon} ${esc(catName(r.c.id, state.lang))}</span>
+          <span class="track"><i style="width:${(r.n / maxCat * 100).toFixed(0)}%;background:${r.c.color}"></i></span>
+          <b>${r.n}</b>
+        </div>`).join("") || `<span class="muted small">—</span>`}</div>
+    </div>
+    <div class="card">
+      <div class="card-title" style="font-size:.95rem"><span>📈</span>${esc(t("trend14"))}</div>
+      <svg width="100%" height="80" viewBox="0 0 260 72" preserveAspectRatio="none" role="img">
+        <polyline points="${pts}" fill="none" stroke="#0e7490" stroke-width="2.5" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="card">
+      <div class="card-title" style="font-size:.95rem"><span>🏆</span>${esc(t("topLoc"))}</div>
+      <div class="cat-bars">${locRows.map(r => `
+        <div class="cat-bar-row">
+          <span class="name">${esc(r.l.en)}</span>
+          <span class="track"><i style="width:${(r.n / locRows[0].n * 100).toFixed(0)}%;background:#0e7490"></i></span>
+          <b>${r.n}</b>
+        </div>`).join("") || `<span class="muted small">—</span>`}</div>
+    </div>`;
+}
+function renderLegend(){
+  const el = document.getElementById("legend");
+  el.innerHTML = CATEGORIES.filter(c => c.id !== "other").map(c =>
+    `<span><i style="background:${c.color}"></i>${c.icon} ${esc(catName(c.id, state.lang))}</span>`
+  ).join("");
+}
+function renderFilters(){
+  const el = document.getElementById("filters");
+  if (el.dataset.bound === "yes" && el.dataset.lang === state.lang) return;
+  el.dataset.bound = "yes"; el.dataset.lang = state.lang;
+  const f = state.filters;
+  el.innerHTML = `
+    <select id="fCat" class="search" aria-label="category">
+      <option value="all">${esc(t("fCatAll"))}</option>
+      ${CATEGORIES.map(c => `<option value="${c.id}" ${f.cat === c.id ? "selected" : ""}>${c.icon} ${esc(catName(c.id, state.lang))}</option>`).join("")}
+    </select>
+    <select id="fSt" aria-label="status">
+      <option value="all">${esc(t("fStAll"))}</option>
+      ${STATUSES.map(s => `<option value="${s.id}" ${f.st === s.id ? "selected" : ""}>${esc(t(s.key))}</option>`).join("")}
+    </select>
+    <select id="fSort" aria-label="sort">
+      <option value="new">${esc(t("fSortNew"))}</option>
+      <option value="pri" ${f.sort === "pri" ? "selected" : ""}>${esc(t("fSortPri"))}</option>
+    </select>
+    <input id="fQ" class="search" placeholder="${esc(t("fSearchPh"))}" value="${esc(f.q)}" aria-label="search">`;
+  document.getElementById("fCat").onchange = e => { state.filters.cat = e.target.value; renderDashboard(); };
+  document.getElementById("fSt").onchange = e => { state.filters.st = e.target.value; renderDashboard(); };
+  document.getElementById("fSort").onchange = e => { state.filters.sort = e.target.value; renderDashboard(); };
+  let qTimer = null;
+  document.getElementById("fQ").oninput = e => {
+    clearTimeout(qTimer);
+    qTimer = setTimeout(() => { state.filters.q = e.target.value; renderTable(filtered()); MapKit.drawMarkers(filtered()); }, 250);
+  };
+  const lb = document.getElementById("liveBtn");
+  lb.onclick = toggleLive;
+  lb.classList.toggle("on", state.live);
+  lb.querySelector("span:last-child").textContent = t("liveSim");
+}
+function renderTable(list){
+  const el = document.getElementById("tableWrap");
+  el.innerHTML = `
+    <table class="data">
+      <thead><tr>
+        <th>${esc(t("thId"))}</th><th>${esc(t("thCat"))}</th><th>${esc(t("thComplaint"))}</th>
+        <th>${esc(t("thLoc"))}</th><th>${esc(t("thDept"))}</th><th>${esc(t("thPri"))}</th>
+        <th>${esc(t("thStatus"))}</th><th>${esc(t("thDate"))}</th><th>${esc(t("thAction"))}</th>
+      </tr></thead>
+      <tbody>${list.map(c => {
+        const cat = CAT_BY[c.category] || CAT_BY.other;
+        const pri = PRIORITIES.find(p => p.id === c.priority_tier) || PRIORITIES[3];
+        const loc = LOC_BY[c.locality] || {};
+        return `<tr data-id="${c.id}">
+          <td class="cell-id">${esc(c.id)}</td>
+          <td><span class="pill" style="background:${cat.color}">${cat.icon} ${esc(catName(c.category, state.lang))}</span></td>
+          <td class="cell-desc" title="${esc(c.description)}">${esc(c.description)}</td>
+          <td>${esc(loc.en || "—")}</td>
+          <td class="small">${esc(c.department)}</td>
+          <td><span class="badge ${"pri-" + pri.id}" style="background:${pri.color};color:#fff">${esc(t(pri.key))} ${c.priority_score}</span></td>
+          <td><select class="st-select ${ST_BY[c.status].cls}" data-id="${c.id}">
+            ${STATUSES.map(s => `<option value="${s.id}" ${c.status === s.id ? "selected" : ""}>${esc(t(s.key))}</option>`).join("")}
+          </select></td>
+          <td class="small">${esc(fmtDate(c.created_at))}</td>
+          <td><button class="btn btn-ghost btn-sm" data-view-id="${c.id}">${esc(t("viewBtn"))}</button></td>
+        </tr>`;
+      }).join("")}</tbody>
+    </table>`;
+  el.querySelectorAll("select.st-select").forEach(sel => sel.onchange = async e => {
+    const id = e.target.dataset.id;
+    try { await CivicDB.update(id, { status: e.target.value }); toast("<b>" + esc(t("statusChanged")) + "</b>", "ok"); }
+    catch(err){ toast(esc(t("errGeneric")), "warn"); }
+  });
+  el.querySelectorAll("button[data-view-id]").forEach(b => b.onclick = () => window.__openDetail(b.dataset.viewId));
+}
+
+/* ---- live mode simulation ---- */
+function toggleLive(){
+  state.live = !state.live;
+  const lb = document.getElementById("liveBtn");
+  if (lb){ lb.classList.toggle("on", state.live); }
+  document.getElementById("liveBadge").hidden = !state.live;
+  if (state.live){
+    toast("▶ <b>LIVE</b>", "ok");
+    scheduleLive(1200);
+  } else {
+    clearTimeout(state.liveTimer);
+  }
+}
+function scheduleLive(delay){
+  clearTimeout(state.liveTimer);
+  state.liveTimer = setTimeout(liveTick, delay || 7000 + Math.random() * 4000);
+}
+async function liveTick(){
+  if (!state.live) return;
+  /* 70% new complaint, 30% resolve an old one */
+  if (Math.random() < 0.3){
+    const open = state.complaints.filter(c => c.status !== "resolved" && c.source === "demo");
+    if (open.length){
+      const c = open[Math.floor(Math.random() * open.length)];
+      await CivicDB.update(c.id, { status: "resolved" });
+      const cat = CAT_BY[c.category];
+      toast("<b>✅ " + esc(t("toastResolved")) + "</b><br>" + cat.icon + " " + esc(c.id) + " · " + esc((LOC_BY[c.locality] || {}).en || ""), "ok");
+    }
+  } else {
+    const p = LIVE_PHRASES[Math.floor(Math.random() * LIVE_PHRASES.length)];
+    const an = CivicEngine.analyze(p.text, state.complaints);
+    const loc = an.location || LOCALITIES[Math.floor(Math.random() * LOCALITIES.length)];
+    const cat = CAT_BY[an.category.categoryId] || CAT_BY.other;
+    const pri = CivicEngine.priorityScore(p.text, an.category.categoryId, loc.id, state.complaints);
+    await CivicDB.insert({
+      language: an.language || p.lang, category: cat.id, description: p.text,
+      locality: loc.id, lat: loc.lat, lng: loc.lng, zone: loc.zone,
+      priority_score: pri.score, priority_tier: pri.tier, priority_reasons: pri.reasons,
+      department: cat.dept, sla_days: cat.sla, status: "new",
+      citizen_name: null, citizen_phone: null, photo: null, source: "live"
+    });
+    const pr = PRIORITIES.find(x => x.id === pri.tier) || PRIORITIES[3];
+    toast(`<b>🔴 ${esc(t("toastNewComplaint"))}</b><br>${cat.icon} ${esc(catName(cat.id, state.lang))} · ${esc(loc.en)}<br>
+      <span class="badge" style="background:${pr.color};color:#fff">${esc(t(pr.key))} ${pri.score}</span>`);
+  }
+  scheduleLive();
+}
+
+/* ================================================================
+   DETAIL MODAL
+   ================================================================ */
+window.__openDetail = function(id){
+  const c = state.complaints.find(x => x.id === id);
+  if (!c) return;
+  const cat = CAT_BY[c.category] || CAT_BY.other;
+  const pri = PRIORITIES.find(p => p.id === c.priority_tier) || PRIORITIES[3];
+  const loc = LOC_BY[c.locality] || { en:"—" };
+  const RL = REASON_LABELS[state.lang] || REASON_LABELS.en;
+  const hist = c.status_history || [];
+  const stIdx = STATUSES.findIndex(s => s.id === c.status);
+  const daysLeft = c.sla_days - (Date.now() - c.created_at) / 86400000;
+  const slaCls = c.status === "resolved" ? "sla-ok" : daysLeft < 0 ? "sla-over" : daysLeft < 1.5 ? "sla-warn" : "sla-ok";
+  const slaTxt = c.status === "resolved" ? t("stResolved") + " ✓"
+    : daysLeft < 0 ? t("slaOverdue") : t("slaLeft").replace("{n}", Math.max(0, daysLeft).toFixed(0));
+  const body = document.getElementById("detailBody");
+  body.innerHTML = `
+    <h3>${cat.icon} ${esc(catName(c.category, state.lang))} <span class="muted small">· ${esc(c.id)}</span></h3>
+    <p class="small muted" style="margin-top:-.2rem">${esc(loc.en)} (${esc(loc.zone)}) · ${esc(fmtDate(c.created_at))} · ${esc(CivicEngine.languageDisplay(c.language))} · ${esc(c.department)}</p>
+    <div style="margin:.4rem 0 .7rem">
+      <span class="badge" style="background:${pri.color};color:#fff;padding:.3rem .7rem">${esc(t(pri.key))} ${c.priority_score}/100</span>
+      <span class="sla-chip ${slaCls}">⏱ ${esc(slaTxt)}</span>
+    </div>
+    <div class="letter" style="margin-bottom:.7rem"><pre id="dLetter" style="font-size:.86rem"></pre></div>
+    <ul class="reasons" style="margin:.2rem 0 .7rem">${(c.priority_reasons || []).map(r => `<li>${esc(reasonText(r, RL))}</li>`).join("")}</ul>
+    ${c.photo ? `<img class="photo-thumb" style="width:110px;height:110px" src="${c.photo}" alt="evidence">` : ""}
+    <div class="timeline" style="margin-top:.9rem">
+      ${STATUSES.map((s, i) => `
+        <div class="tl-seg ${i < stIdx ? "done" : ""} ${i === stIdx ? (i === 3 ? "done" : "now") : ""}">
+          <div class="dot">${i <= stIdx ? "✓" : ""}</div>
+          <span class="tl-lab">${esc(t(s.key === "stNew" ? "tlSubmitted" : s.key === "stAck" ? "tlAck" : s.key === "stProgress" ? "tlProgress" : "tlResolved"))}</span>
+        </div>`).join("")}
+    </div>
+    <div class="letter-actions">
+      <select class="st-select" id="dStatus" style="min-height:42px">
+        ${STATUSES.map(s => `<option value="${s.id}" ${c.status === s.id ? "selected" : ""}>${esc(t(s.key))}</option>`).join("")}
+      </select>
+      <button class="btn btn-ghost btn-sm" id="dDl">⬇️ ${esc(t("downloadLetter"))}</button>
+      <button class="btn btn-ghost btn-sm" id="dPrint">🖨️ ${esc(t("printLetter"))}</button>
+      <button class="btn btn-ghost btn-sm" id="dListen">🔊 ${esc(t("listenDraft"))}</button>
+    </div>`;
+  document.getElementById("dLetter").textContent = CivicEngine.draftLetter(c, state.lang === "en" ? "en" : state.lang);
+  document.getElementById("dStatus").onchange = async e => {
+    await CivicDB.update(c.id, { status: e.target.value });
+    toast("<b>" + esc(t("statusChanged")) + "</b>", "ok");
+    window.__openDetail(c.id);
+  };
+  document.getElementById("dDl").onclick = () => downloadText("CivicSaathi_" + c.id + ".txt", CivicEngine.draftLetter(c, state.lang));
+  document.getElementById("dPrint").onclick = () => printLetter(CivicEngine.draftLetter(c, state.lang));
+  document.getElementById("dListen").onclick = () => speakText(c.description, c.language);
+  document.getElementById("detailModal").hidden = false;
+};
+/* ================================================================
+   TRACK VIEW
+   ================================================================ */
+function trackCard(c){
+  const cat = CAT_BY[c.category] || CAT_BY.other;
+  const pri = PRIORITIES.find(p => p.id === c.priority_tier) || PRIORITIES[3];
+  const loc = LOC_BY[c.locality] || { en:"—" };
+  const stIdx = STATUSES.findIndex(s => s.id === c.status);
+  const daysLeft = c.sla_days - (Date.now() - c.created_at) / 86400000;
+  const slaCls = c.status === "resolved" ? "sla-ok" : daysLeft < 0 ? "sla-over" : daysLeft < 1.5 ? "sla-warn" : "sla-ok";
+  const slaTxt = c.status === "resolved" ? t("stResolved") + " ✓"
+    : daysLeft < 0 ? t("slaOverdue") : t("slaLeft").replace("{n}", Math.max(0, daysLeft).toFixed(0));
+  return `<div class="track-item" style="margin-bottom:.8rem">
+    <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">
+      <b class="cell-id">${esc(c.id)}</b>
+      <span class="pill" style="background:${cat.color}">${cat.icon} ${esc(catName(c.category, state.lang))}</span>
+      <span class="badge" style="background:${pri.color};color:#fff">${esc(t(pri.key))} ${c.priority_score}</span>
+      <span class="sla-chip ${slaCls}">⏱ ${esc(slaTxt)}</span>
+      <span class="header-spacer" style="flex:1"></span>
+      <button class="btn btn-ghost btn-sm" data-map-id="${c.id}">🗺️</button>
+    </div>
+    <p class="small" style="margin:.45rem 0">${esc(c.description)}</p>
+    <p class="small muted" style="margin:.1rem 0 .5rem">${esc(loc.en)} · ${esc(c.department)} · ${esc(fmtDate(c.created_at))}</p>
+    <div class="timeline">
+      ${STATUSES.map((s, i) => `
+        <div class="tl-seg ${i < stIdx ? "done" : ""} ${i === stIdx ? (i === 3 ? "done" : "now") : ""}">
+          <div class="dot">${i <= stIdx ? "✓" : ""}</div>
+          <span class="tl-lab">${esc(t(s.key === "stNew" ? "tlSubmitted" : s.key === "stAck" ? "tlAck" : s.key === "stProgress" ? "tlProgress" : "tlResolved"))}</span>
+        </div>`).join("")}
+    </div>
+  </div>`;
+}
+function renderTrack(){
+  const myList = document.getElementById("myList");
+  const mineIds = CivicDB.mine();
+  const mine = state.complaints.filter(c => mineIds.includes(c.id)).sort((a, b) => b.created_at - a.created_at);
+  myList.innerHTML = `
+    <div id="trackResult" style="margin-bottom:1.2rem"></div>
+    <h3 style="font-size:1rem;margin-bottom:.6rem">📱 ${esc(t("myTitle"))}</h3>
+    ${mine.length ? mine.map(trackCard).join("") : `<p class="muted small">${esc(t("myNone"))}</p>`}`;
+  myList.querySelectorAll("button[data-map-id]").forEach(b => b.onclick = () => {
+    const c = state.complaints.find(x => x.id === b.dataset.mapId);
+    if (c){ switchView("dash"); setTimeout(() => MapKit.focus(c), 300); }
+  });
+}
+function runTrackSearch(){
+  const q = (document.getElementById("trackSearch").value || "").trim().toUpperCase();
+  const el = document.getElementById("trackResult");
+  if (!q){ el.innerHTML = ""; return; }
+  const c = state.complaints.find(x => x.id.toUpperCase() === q || x.id.toUpperCase().includes(q));
+  el.innerHTML = c ? trackCard(c) : `<p class="muted small">${esc(t("notFound"))}</p>`;
+  el.querySelectorAll("button[data-map-id]").forEach(b => b.onclick = () => {
+    const cc = state.complaints.find(x => x.id === b.dataset.mapId);
+    if (cc){ switchView("dash"); setTimeout(() => MapKit.focus(cc), 300); }
+  });
+}
+
+/* ================================================================
+   ABOUT MODAL
+   ================================================================ */
+function showAbout(){
+  const b = document.getElementById("aboutBody");
+  b.innerHTML = `
+    <h3>${esc(t("aboutTitle"))}</h3>
+    <div class="about-sec"><h4>${esc(t("aboutWhat"))}</h4><p>${esc(t("aboutWhatP"))}</p>
+      <p class="small" style="margin-bottom:0">${LANGS.map(l => `<span class="badge badge-ok" style="margin:2px">${l.priority ? "⭐ " : ""}${esc(l.native)}</span>`).join(" ")}</p></div>
+    <div class="about-sec"><h4>${esc(t("aboutHowTitle"))}</h4><p>${esc(t("aboutHow1"))}</p><p>${esc(t("aboutHow2"))}</p><p>${esc(t("aboutHow3"))}</p></div>
+    <div class="about-sec"><h4>${esc(t("aboutStack"))}</h4><p>${esc(t("aboutStackP"))}</p></div>
+    <div class="about-sec"><h4>🔒 ${esc(t("aboutPrivacy"))}</h4><p>${esc(t("aboutPrivacyP"))}</p></div>
+    <div class="about-sec"><h4>${esc(t("aboutTrust"))}</h4><p>${esc(t("aboutTrustP"))}</p></div>
+    <div style="text-align:center;margin-top:1rem"><button class="btn btn-primary" id="aboutClose">${esc(t("closeBtn"))}</button></div>`;
+  document.getElementById("aboutClose").onclick = () => { document.getElementById("aboutModal").hidden = true; };
+  document.getElementById("aboutModal").hidden = false;
+}
+
+/* ================================================================
+   BOOT
+   ================================================================ */
+function boot(){
+  const sel = document.getElementById("langSelect");
+  sel.innerHTML = LANGS.map(l => `<option value="${l.code}">${l.priority ? "⭐ " : ""}${l.native} · ${l.english}</option>`).join("");
+  try { const saved = localStorage.getItem("civicsaathi.lang"); if (saved && I18N[saved]) state.lang = saved; } catch(e){}
+  if (!state.wiz.lang) state.wiz.lang = state.lang;
+  sel.onchange = e => {
+    state.lang = e.target.value;
+    applyI18n();
+    if (state.view === "dash") renderDashboard();
+    if (state.view === "track") renderTrack();
+    if (state.view === "file") renderWizard();
+  };
+  document.querySelectorAll(".tab").forEach(b => b.onclick = () => switchView(b.dataset.view));
+  document.getElementById("btnAbout").onclick = showAbout;
+  document.getElementById("fAbout").onclick = showAbout;
+  document.getElementById("btnFit").onclick = () => MapKit.fit();
+  document.getElementById("btnLocate").onclick = () => MapKit.locate();
+  document.getElementById("fReset").onclick = () => {
+    if (confirm(t("resetAsk"))){ CivicDB.reset(); toast("♻️ <b>" + esc(t("resetDemo")) + "</b>", "ok"); }
+  };
+  document.getElementById("fExport").onclick = () => {
+    downloadText("CivicSaathi_data.json", CivicDB.export());
+    toast("<b>" + esc(t("exportDone")) + "</b>", "ok");
+  };
+  document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => { document.getElementById(b.dataset.close).hidden = true; });
+  document.querySelectorAll(".modal-back").forEach(m => m.addEventListener("click", e => { if (e.target === m) m.hidden = true; }));
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape"){ document.getElementById("detailModal").hidden = true; document.getElementById("aboutModal").hidden = true; }
+  });
+  const ts = document.getElementById("trackSearch");
+  ts.addEventListener("keydown", e => { if (e.key === "Enter") runTrackSearch(); });
+  document.getElementById("trackGo").onclick = runTrackSearch;
+
+  CivicDB.list().then(list => {
+    state.complaints = list; state.loading = false;
+    if (state.view === "dash") renderDashboard();
+  });
+  CivicDB.subscribe(() => {
+    CivicDB.list().then(list => {
+      state.complaints = list;
+      if (state.view === "dash") renderDashboard();
+      if (state.view === "track") renderTrack();
+    });
+  });
+  applyI18n();
+  renderWizard();
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+else boot();
+
+/* test hooks */
+window.__civic = { state, CivicEngine, CivicDB, CATEGORIES, LOCALITIES, I18N, LANGS, STATUSES, PRIORITIES, t, catName };
+</script>
+</body>
+</html>
