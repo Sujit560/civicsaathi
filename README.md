@@ -17,24 +17,6 @@ A resident simply describes the problem in their own words, by typing or speakin
 
 The built-in dashboard maps every complaint on an interactive OpenStreetMap view, with six live stat cards, status timelines, SLA countdowns and a live mode that streams new complaints in real time — seeded with 47 illustrative complaints across real Hyderabad localities.
 
-## Screenshots
-
-| Choose your language | AI analysis while you type |
-|:---:|:---:|
-| ![Language selection, Telugu first](screenshots/01-home-te.png) | ![AI engine analysing a Telugu complaint](screenshots/02-ai-analysis.png) |
-
-| Confirm the location | Official letter, one tap |
-|:---:|:---:|
-| ![Location confirmation with locality chips](screenshots/03-location.png) | ![Official-format letter preview](screenshots/04-letter.png) |
-
-| Trackable complaint ID | Live dashboard |
-|:---:|:---:|
-| ![Submission confirmation with ID](screenshots/05-submitted.png) | ![Map dashboard with stat cards](screenshots/06-dashboard.png) |
-
-| Track your complaint | |
-|:---:|:---:|
-| ![Tracking view with status timeline](screenshots/07-track.png) | |
-
 ## How it works
 
 ```mermaid
